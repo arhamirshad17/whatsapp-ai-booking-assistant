@@ -1,0 +1,1392 @@
+[
+  {
+    "updatedAt": "2026-12-16T04:02:43.129Z",
+    "createdAt": "2026-12-16T04:02:19.973Z",
+    "id": "JWhYWurxFOM2V37k",
+    "name": "[TEST] 03 Booking Tools",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "b3000000-0000-4000-8000-000000000001",
+        "name": "Start",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.1,
+        "position": [
+          0,
+          400
+        ],
+        "parameters": {
+          "inputSource": "workflowInputs",
+          "workflowInputs": {
+            "values": [
+              {
+                "name": "action"
+              },
+              {
+                "name": "phone"
+              },
+              {
+                "name": "service"
+              },
+              {
+                "name": "date"
+              },
+              {
+                "name": "start"
+              },
+              {
+                "name": "customer_name"
+              },
+              {
+                "name": "appointment_id"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000002",
+        "name": "Load Config",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "alwaysOutputData": true,
+        "position": [
+          200,
+          400
+        ],
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "read",
+          "options": {},
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Config"
+          }
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000003",
+        "name": "Load Services",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "executeOnce": true,
+        "alwaysOutputData": true,
+        "position": [
+          400,
+          400
+        ],
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "read",
+          "options": {},
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Services"
+          }
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000004",
+        "name": "Prepare",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          600,
+          400
+        ],
+        "parameters": {
+          "jsCode": "// Merge the tool input with the clinic rules from the Config and Services tabs.\nconst input = $('Start').first().json;\nconst cfg = {};\nfor (const r of $('Load Config').all()) cfg[r.json.key] = r.json.value;\nconst services = $('Load Services').all().map(r => r.json).filter(s => s.service);\nconst tz = cfg.timezone || 'UTC';\nconst q = String(input.service || '').toLowerCase().trim();\nconst svc = q ? (services.find(s => s.service.toLowerCase() === q) || services.find(s => s.service.toLowerCase().includes(q) || q.includes(s.service.toLowerCase()))) : null;\nconst actions = ['check_availability','book_appointment','list_my_appointments','reschedule_appointment','cancel_appointment'];\nconst idx = actions.indexOf(input.action);\nconst mf = cfg.hours_mon_fri;\nreturn [{ json: {\n  action: input.action,\n  route: idx < 0 ? 5 : idx,\n  phone: String(input.phone || '').replace(/\\D/g, ''),\n  date: String(input.date || ''),\n  start: String(input.start || ''),\n  customer_name: String(input.customer_name || '').trim(),\n  appointment_id: String(input.appointment_id || '').trim(),\n  tz,\n  buffer: Number(cfg.buffer_minutes || 0),\n  minNotice: Number(cfg.min_notice_hours || 0),\n  maxDays: Number(cfg.max_days_ahead || 30),\n  maxActive: 2,\n  freeChangeHours: 24,\n  hours: { '1': mf, '2': mf, '3': mf, '4': mf, '5': mf, '6': cfg.hours_sat, '7': cfg.hours_sun },\n  serviceName: svc ? svc.service : null,\n  duration: svc ? Number(svc.duration_min) : null,\n  services: services.map(s => s.service),\n  calendarId: '4359b81fd01c982c7edcf3c94e8b55d49ef8100f5dd180c155905782a5d6ea39@group.calendar.google.com'\n} }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000005",
+        "name": "Route",
+        "type": "n8n-nodes-base.switch",
+        "typeVersion": 3.2,
+        "position": [
+          800,
+          400
+        ],
+        "parameters": {
+          "mode": "expression",
+          "numberOutputs": 6,
+          "output": "={{ $json.route }}"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000010",
+        "name": "Day Window",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1040,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const p = $json;\nconst fail = m => [{ json: { ok: false, message: m } }];\nif (!p.serviceName) return fail(`Unknown service. Available services: ${p.services.join(', ')}.`);\nconst d = DateTime.fromISO(p.date.slice(0, 10), { zone: p.tz });\nif (!d.isValid) return fail('Date must be in YYYY-MM-DD format.');\nconst today = DateTime.now().setZone(p.tz).startOf('day');\nif (d < today) return fail('That date is in the past.');\nif (d > today.plus({ days: p.maxDays })) return fail(`Bookings can only be made up to ${p.maxDays} days ahead.`);\nconst h = p.hours[String(d.weekday)];\nif (!h || /closed/i.test(h)) return fail(`The clinic is closed on ${d.toFormat('cccc')}s.`);\nconst [o, c] = h.split('-').map(x => x.trim());\nconst dayStart = d.set({ hour: +o.slice(0, 2), minute: +o.slice(3, 5) });\nconst dayEnd = d.set({ hour: +c.slice(0, 2), minute: +c.slice(3, 5) });\nreturn [{ json: { ...p, ok: true, dayStart: dayStart.toISO(), dayEnd: dayEnd.toISO() } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000011",
+        "name": "Day OK?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          1240,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "x1",
+                "leftValue": "={{ $json.ok }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000012",
+        "name": "Day FreeBusy",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "position": [
+          1440,
+          -60
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ timeMin: $json.dayStart, timeMax: $json.dayEnd, timeZone: $json.tz, items: [{ id: $json.calendarId }] }) }}",
+          "method": "POST",
+          "nodeCredentialType": "googleCalendarOAuth2Api",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "https://www.googleapis.com/calendar/v3/freeBusy"
+        },
+        "credentials": {
+          "googleCalendarOAuth2Api": {
+            "id": "aCdxcxXLaece92bF",
+            "name": "Google Calendar (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000013",
+        "name": "Slots",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1640,
+          -60
+        ],
+        "parameters": {
+          "jsCode": "// Free start times: inside opening hours, outside busy time plus buffer, at least min notice from now.\nconst p = $('Day Window').first().json;\nconst busy = ($json.calendars?.[p.calendarId]?.busy || []).map(b => ({ s: DateTime.fromISO(b.start), e: DateTime.fromISO(b.end) }));\nconst end = DateTime.fromISO(p.dayEnd);\nconst earliest = DateTime.now().plus({ hours: p.minNotice });\nconst all = [];\nfor (let t = DateTime.fromISO(p.dayStart); t.plus({ minutes: p.duration }) <= end; t = t.plus({ minutes: 15 })) {\n  const te = t.plus({ minutes: p.duration });\n  const clash = busy.some(b => t < b.e.plus({ minutes: p.buffer }) && te.plus({ minutes: p.buffer }) > b.s);\n  if (!clash && t >= earliest) all.push(t.setZone(p.tz));\n}\nlet pick = all;\nif (all.length > 5) pick = [0, 1, 2, 3, 4].map(i => all[Math.round(i * (all.length - 1) / 4)]);\nconst d = DateTime.fromISO(p.dayStart).setZone(p.tz);\nreturn [{ json: {\n  ok: true,\n  service: p.serviceName,\n  duration_min: p.duration,\n  date: d.toFormat('yyyy-MM-dd'),\n  weekday: d.toFormat('cccc'),\n  total_free_slots: all.length,\n  offer_these: pick.map(t => ({ time: t.toFormat('HH:mm'), start: t.toFormat(\"yyyy-MM-dd'T'HH:mm\") })),\n  message: all.length ? 'Offer only these times.' : 'No free times on this day. Suggest another day.'\n} }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000020",
+        "name": "Book Check",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1040,
+          200
+        ],
+        "parameters": {
+          "jsCode": "const p = $json;\nconst fail = m => [{ json: { ok: false, message: m } }];\nfunction validateStart(startStr, duration) {\n  const s = DateTime.fromISO(String(startStr).slice(0, 16), { zone: p.tz });\n  if (!s.isValid) return { error: 'Start must look like YYYY-MM-DDTHH:MM in clinic time.' };\n  const e = s.plus({ minutes: duration });\n  const now = DateTime.now().setZone(p.tz);\n  if (s < now.plus({ hours: p.minNotice })) return { error: `Bookings need at least ${p.minNotice} hours notice.` };\n  if (s > now.plus({ days: p.maxDays })) return { error: `Bookings can only be made up to ${p.maxDays} days ahead.` };\n  const h = p.hours[String(s.weekday)];\n  if (!h || /closed/i.test(h)) return { error: `The clinic is closed on ${s.toFormat('cccc')}s.` };\n  const [o, c] = h.split('-').map(x => x.trim());\n  const open = s.set({ hour: +o.slice(0, 2), minute: +o.slice(3, 5), second: 0, millisecond: 0 });\n  const close = s.set({ hour: +c.slice(0, 2), minute: +c.slice(3, 5), second: 0, millisecond: 0 });\n  if (s < open || e > close) return { error: `That time is outside opening hours (${h}).` };\n  return { s, e };\n}\nif (!p.phone) return fail('Missing customer phone number.');\nif (!p.serviceName) return fail(`Unknown service. Available services: ${p.services.join(', ')}.`);\nif (!p.customer_name) return fail('Ask the customer for their full name before booking.');\nconst v = validateStart(p.start, p.duration);\nif (v.error) return fail(v.error);\nreturn [{ json: { ...p, ok: true, startISO: v.s.toISO(), endISO: v.e.toISO(), winStart: v.s.minus({ minutes: p.buffer }).toISO(), winEnd: v.e.plus({ minutes: p.buffer }).toISO() } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000021",
+        "name": "Book OK?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          1240,
+          200
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "x2",
+                "leftValue": "={{ $json.ok }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000022",
+        "name": "Book FreeBusy",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "position": [
+          1440,
+          140
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ timeMin: $json.winStart, timeMax: $json.winEnd, timeZone: $json.tz, items: [{ id: $json.calendarId }] }) }}",
+          "method": "POST",
+          "nodeCredentialType": "googleCalendarOAuth2Api",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "https://www.googleapis.com/calendar/v3/freeBusy"
+        },
+        "credentials": {
+          "googleCalendarOAuth2Api": {
+            "id": "aCdxcxXLaece92bF",
+            "name": "Google Calendar (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000023",
+        "name": "Count Active",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "position": [
+          1640,
+          140
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$('Book Check').first().json.phone] }}"
+          },
+          "query": "select count(*)::int as n from appointments where phone = $1 and start_at > now() and status <> 'cancelled';"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000024",
+        "name": "Book Decide",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1840,
+          140
+        ],
+        "parameters": {
+          "jsCode": "const p = $('Book Check').first().json;\nconst fb = $('Book FreeBusy').first().json;\nconst busy = fb.calendars?.[p.calendarId]?.busy || [];\nif (busy.length) return [{ json: { ok: false, slot_taken: true, message: 'That time is no longer free. Call check_availability again and offer new times.' } }];\nconst n = Number($json.n || 0);\nif (n >= p.maxActive) return [{ json: { ok: false, message: `This customer already has ${n} upcoming appointments, which is the maximum. They can reschedule or cancel one first.` } }];\nreturn [{ json: { ...p, ok: true } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000025",
+        "name": "Decide OK?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          2040,
+          140
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "x3",
+                "leftValue": "={{ $json.ok }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000026",
+        "name": "Insert Row",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "onError": "continueRegularOutput",
+        "position": [
+          2240,
+          100
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.phone, $json.customer_name, $json.serviceName, $json.startISO, $json.endISO] }}"
+          },
+          "query": "insert into appointments (phone, customer_name, service, start_at, end_at) values ($1, $2, $3, $4::timestamptz, $5::timestamptz) returning id;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000027",
+        "name": "Inserted?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          2440,
+          100
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "x4",
+                "leftValue": "={{ $json.id }}",
+                "operator": {
+                  "operation": "notEmpty",
+                  "singleValue": true,
+                  "type": "string"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000028",
+        "name": "Create Event",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "onError": "continueRegularOutput",
+        "position": [
+          2640,
+          60
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ summary: $('Book Decide').first().json.serviceName + ': ' + $('Book Decide').first().json.customer_name, description: 'Booked via WhatsApp assistant\\nPhone: +' + $('Book Decide').first().json.phone + '\\nAppointment ID: ' + $json.id, start: { dateTime: $('Book Decide').first().json.startISO, timeZone: $('Book Decide').first().json.tz }, end: { dateTime: $('Book Decide').first().json.endISO, timeZone: $('Book Decide').first().json.tz }, extendedProperties: { private: { appointment_id: $json.id, phone: $('Book Decide').first().json.phone } } }) }}",
+          "method": "POST",
+          "nodeCredentialType": "googleCalendarOAuth2Api",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($('Book Decide').first().json.calendarId) }}/events"
+        },
+        "credentials": {
+          "googleCalendarOAuth2Api": {
+            "id": "aCdxcxXLaece92bF",
+            "name": "Google Calendar (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000029",
+        "name": "Save Event Id",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "position": [
+          2840,
+          60
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.id || '', $('Insert Row').first().json.id] }}"
+          },
+          "query": "update appointments set gcal_event_id = nullif($1, ''), updated_at = now() where id = $2::uuid returning id, gcal_event_id;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000030",
+        "name": "Book Result",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          3040,
+          60
+        ],
+        "parameters": {
+          "jsCode": "const p = $('Book Decide').first().json;\nconst s = DateTime.fromISO(p.startISO).setZone(p.tz);\nreturn [{ json: {\n  ok: true,\n  booked: true,\n  appointment_id: $json.id,\n  service: p.serviceName,\n  customer_name: p.customer_name,\n  date: s.toFormat('cccc d LLLL yyyy'),\n  time: s.toFormat('HH:mm'),\n  duration_min: p.duration,\n  added_to_calendar: !!$json.gcal_event_id\n} }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000031",
+        "name": "Insert Failed",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2640,
+          200
+        ],
+        "parameters": {
+          "jsCode": "return [{ json: { ok: false, slot_taken: true, message: 'That time was just taken by another booking. Call check_availability again and offer new times.' } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000040",
+        "name": "List Query",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "alwaysOutputData": true,
+        "position": [
+          1040,
+          400
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.phone] }}"
+          },
+          "query": "select id, service, start_at, status from appointments where phone = $1 and start_at > now() and status <> 'cancelled' order by start_at;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000041",
+        "name": "List Format",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1240,
+          400
+        ],
+        "parameters": {
+          "jsCode": "const p = $('Prepare').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r.id);\nif (!rows.length) return [{ json: { ok: true, appointments: [], message: 'This customer has no upcoming appointments.' } }];\nreturn [{ json: {\n  ok: true,\n  appointments: rows.map(r => {\n    const s = DateTime.fromJSDate(new Date(r.start_at)).setZone(p.tz);\n    return { appointment_id: r.id, service: r.service, date: s.toFormat('cccc d LLLL yyyy'), time: s.toFormat('HH:mm'), status: r.status };\n  }),\n  note: 'Use appointment_id only inside tool calls. Never show it to the customer.'\n} }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000050",
+        "name": "Resched Load",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "position": [
+          1040,
+          600
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.appointment_id, $json.phone] }}"
+          },
+          "query": "select * from appointments where id::text = $1 and phone = $2;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000051",
+        "name": "Resched Check",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1240,
+          600
+        ],
+        "parameters": {
+          "jsCode": "const p = $('Prepare').first().json;\nconst a = $json;\nconst fail = m => [{ json: { ok: false, message: m } }];\nfunction validateStart(startStr, duration) {\n  const s = DateTime.fromISO(String(startStr).slice(0, 16), { zone: p.tz });\n  if (!s.isValid) return { error: 'New start must look like YYYY-MM-DDTHH:MM in clinic time.' };\n  const e = s.plus({ minutes: duration });\n  const now = DateTime.now().setZone(p.tz);\n  if (s < now.plus({ hours: p.minNotice })) return { error: `Bookings need at least ${p.minNotice} hours notice.` };\n  if (s > now.plus({ days: p.maxDays })) return { error: `Bookings can only be made up to ${p.maxDays} days ahead.` };\n  const h = p.hours[String(s.weekday)];\n  if (!h || /closed/i.test(h)) return { error: `The clinic is closed on ${s.toFormat('cccc')}s.` };\n  const [o, c] = h.split('-').map(x => x.trim());\n  const open = s.set({ hour: +o.slice(0, 2), minute: +o.slice(3, 5), second: 0, millisecond: 0 });\n  const close = s.set({ hour: +c.slice(0, 2), minute: +c.slice(3, 5), second: 0, millisecond: 0 });\n  if (s < open || e > close) return { error: `That time is outside opening hours (${h}).` };\n  return { s, e };\n}\nif (!a || !a.id) return fail('Appointment not found for this customer. Call list_my_appointments first to get the right appointment_id.');\nif (a.status === 'cancelled') return fail('That appointment is already cancelled.');\nconst oldS = DateTime.fromJSDate(new Date(a.start_at)).setZone(p.tz);\nconst oldE = DateTime.fromJSDate(new Date(a.end_at)).setZone(p.tz);\nif (oldS < DateTime.now().plus({ hours: p.freeChangeHours })) return fail(`Free changes are only possible up to ${p.freeChangeHours} hours before the appointment. Explain the policy and offer to connect the customer with the team.`);\nconst duration = oldE.diff(oldS, 'minutes').minutes;\nconst v = validateStart(p.start, duration);\nif (v.error) return fail(v.error);\nreturn [{ json: { ...p, ok: true, id: a.id, service: a.service, customer_name: a.customer_name, gcal_event_id: a.gcal_event_id || '', oldStartISO: oldS.toISO(), oldEndISO: oldE.toISO(), startISO: v.s.toISO(), endISO: v.e.toISO(), winStart: v.s.minus({ minutes: p.buffer }).toISO(), winEnd: v.e.plus({ minutes: p.buffer }).toISO() } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000052",
+        "name": "Resched OK?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          1440,
+          600
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "x5",
+                "leftValue": "={{ $json.ok }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000053",
+        "name": "Resched FreeBusy",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "position": [
+          1640,
+          560
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ timeMin: $json.winStart, timeMax: $json.winEnd, timeZone: $json.tz, items: [{ id: $json.calendarId }] }) }}",
+          "method": "POST",
+          "nodeCredentialType": "googleCalendarOAuth2Api",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "https://www.googleapis.com/calendar/v3/freeBusy"
+        },
+        "credentials": {
+          "googleCalendarOAuth2Api": {
+            "id": "aCdxcxXLaece92bF",
+            "name": "Google Calendar (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000054",
+        "name": "Resched Decide",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1840,
+          560
+        ],
+        "parameters": {
+          "jsCode": "const p = $('Resched Check').first().json;\nconst oS = DateTime.fromISO(p.oldStartISO), oE = DateTime.fromISO(p.oldEndISO);\nconst busy = ($json.calendars?.[p.calendarId]?.busy || []).filter(b => !(DateTime.fromISO(b.start) >= oS && DateTime.fromISO(b.end) <= oE));\nif (busy.length) return [{ json: { ok: false, message: 'That new time is not free. Call check_availability and offer other times.' } }];\nreturn [{ json: { ...p, ok: true } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000055",
+        "name": "Resched Free?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          2040,
+          560
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "x6",
+                "leftValue": "={{ $json.ok }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000056",
+        "name": "Update Times",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "onError": "continueRegularOutput",
+        "position": [
+          2240,
+          520
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.startISO, $json.endISO, $json.id] }}"
+          },
+          "query": "update appointments set start_at = $1::timestamptz, end_at = $2::timestamptz, reminder_sent_at = null, updated_at = now() where id = $3::uuid returning id;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000057",
+        "name": "Patch Event",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "onError": "continueRegularOutput",
+        "position": [
+          2440,
+          520
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ start: { dateTime: $('Resched Decide').first().json.startISO, timeZone: $('Resched Decide').first().json.tz }, end: { dateTime: $('Resched Decide').first().json.endISO, timeZone: $('Resched Decide').first().json.tz } }) }}",
+          "method": "PATCH",
+          "nodeCredentialType": "googleCalendarOAuth2Api",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($('Resched Decide').first().json.calendarId) }}/events/{{ $('Resched Decide').first().json.gcal_event_id || 'missing' }}"
+        },
+        "credentials": {
+          "googleCalendarOAuth2Api": {
+            "id": "aCdxcxXLaece92bF",
+            "name": "Google Calendar (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000058",
+        "name": "Resched Result",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2640,
+          520
+        ],
+        "parameters": {
+          "jsCode": "const p = $('Resched Decide').first().json;\nif (!$('Update Times').first().json.id) return [{ json: { ok: false, message: 'That new time was just taken. Call check_availability and offer other times.' } }];\nconst s = DateTime.fromISO(p.startISO).setZone(p.tz);\nreturn [{ json: { ok: true, rescheduled: true, service: p.service, date: s.toFormat('cccc d LLLL yyyy'), time: s.toFormat('HH:mm'), calendar_updated: !$json.error } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000060",
+        "name": "Cancel Load",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "position": [
+          1040,
+          800
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.appointment_id, $json.phone] }}"
+          },
+          "query": "select * from appointments where id::text = $1 and phone = $2;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000061",
+        "name": "Cancel Check",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1240,
+          800
+        ],
+        "parameters": {
+          "jsCode": "const p = $('Prepare').first().json;\nconst a = $json;\nconst fail = m => [{ json: { ok: false, message: m } }];\nif (!a || !a.id) return fail('Appointment not found for this customer. Call list_my_appointments first to get the right appointment_id.');\nif (a.status === 'cancelled') return fail('That appointment is already cancelled.');\nconst s = DateTime.fromJSDate(new Date(a.start_at)).setZone(p.tz);\nif (s < DateTime.now().plus({ hours: p.freeChangeHours })) return fail(`Free cancellation is only possible up to ${p.freeChangeHours} hours before the appointment. Explain the policy and offer to connect the customer with the team.`);\nreturn [{ json: { ...p, ok: true, id: a.id, service: a.service, gcal_event_id: a.gcal_event_id || '', startISO: s.toISO() } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000062",
+        "name": "Cancel OK?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          1440,
+          800
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "x7",
+                "leftValue": "={{ $json.ok }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000063",
+        "name": "Cancel Update",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "position": [
+          1640,
+          760
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.id] }}"
+          },
+          "query": "update appointments set status = 'cancelled', updated_at = now() where id = $1::uuid returning id;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000064",
+        "name": "Delete Event",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "onError": "continueRegularOutput",
+        "position": [
+          1840,
+          760
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "method": "DELETE",
+          "nodeCredentialType": "googleCalendarOAuth2Api",
+          "options": {},
+          "url": "=https://www.googleapis.com/calendar/v3/calendars/{{ encodeURIComponent($('Cancel Check').first().json.calendarId) }}/events/{{ $('Cancel Check').first().json.gcal_event_id || 'missing' }}"
+        },
+        "credentials": {
+          "googleCalendarOAuth2Api": {
+            "id": "aCdxcxXLaece92bF",
+            "name": "Google Calendar (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000065",
+        "name": "Cancel Result",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2040,
+          760
+        ],
+        "parameters": {
+          "jsCode": "const p = $('Cancel Check').first().json;\nconst s = DateTime.fromISO(p.startISO).setZone(p.tz);\nreturn [{ json: { ok: true, cancelled: true, service: p.service, date: s.toFormat('cccc d LLLL yyyy'), time: s.toFormat('HH:mm') } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000070",
+        "name": "Return Message",
+        "type": "n8n-nodes-base.noOp",
+        "typeVersion": 1,
+        "position": [
+          2240,
+          960
+        ],
+        "parameters": {}
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000071",
+        "name": "Bad Action",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1040,
+          1000
+        ],
+        "parameters": {
+          "jsCode": "return [{ json: { ok: false, message: 'Unknown action.' } }];"
+        }
+      }
+    ],
+    "connections": {
+      "Book Check": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Book OK?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Book Decide": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Decide OK?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Book FreeBusy": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Count Active",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Book OK?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Book FreeBusy",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Return Message",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Cancel Check": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Cancel OK?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Cancel Load": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Cancel Check",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Cancel OK?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Cancel Update",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Return Message",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Cancel Update": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Delete Event",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Count Active": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Book Decide",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Create Event": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Save Event Id",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Day FreeBusy": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Slots",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Day OK?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Day FreeBusy",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Return Message",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Day Window": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Day OK?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Decide OK?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Insert Row",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Return Message",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Delete Event": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Cancel Result",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Insert Row": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Inserted?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Inserted?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Create Event",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Insert Failed",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "List Query": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "List Format",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Load Config": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Load Services",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Load Services": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Prepare",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Patch Event": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Resched Result",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Prepare": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Route",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Resched Check": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Resched OK?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Resched Decide": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Resched Free?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Resched Free?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Update Times",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Return Message",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Resched FreeBusy": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Resched Decide",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Resched Load": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Resched Check",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Resched OK?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Resched FreeBusy",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Return Message",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Route": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Day Window",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Book Check",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "List Query",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Resched Load",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Cancel Load",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Bad Action",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Save Event Id": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Book Result",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Start": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Load Config",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Update Times": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Patch Event",
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "saveDataErrorExecution": "all",
+      "saveDataSuccessExecution": "all",
+      "executionOrder": "v1",
+      "availableInMCP": true
+    },
+    "staticData": null,
+    "meta": null,
+    "nodeGroups": [],
+    "pinData": null,
+    "versionId": "e5c1ff7c-9425-40a1-99d0-ff836fcd641c",
+    "activeVersionId": "e5c1ff7c-9425-40a1-99d0-ff836fcd641c",
+    "versionCounter": 1,
+    "triggerCount": 0,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-12-16T04:02:19.981Z",
+        "createdAt": "2026-12-16T04:02:19.981Z",
+        "role": "workflow:owner",
+        "workflowId": "JWhYWurxFOM2V37k",
+        "projectId": "CaDE2janvHfqxvlt",
+        "project": {
+          "updatedAt": "2026-11-12T10:34:51.662Z",
+          "createdAt": "2026-11-08T20:32:22.477Z",
+          "id": "CaDE2janvHfqxvlt",
+          "name": "ARHAM IRSHAD <arhamirshad9217@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "79c2d10e-c339-4c3f-8ec6-25cf77a6f3d6"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]

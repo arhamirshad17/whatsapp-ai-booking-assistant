@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T03:43:04.681Z",
+    "updatedAt": "2026-12-16T04:11:53.609Z",
     "createdAt": "2026-12-15T23:20:58.780Z",
     "id": "BO1xANNgBTriN7Ih",
     "name": "[TEST] 01 Inbound Router",
@@ -141,13 +141,13 @@
         "maxTries": 3,
         "waitBetweenTries": 2000,
         "position": [
-          1500,
+          1600,
           320
         ],
         "parameters": {
           "authentication": "genericCredentialType",
           "genericAuthType": "httpHeaderAuth",
-          "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Extract Message').first().json.from, type: 'text', text: { body: $json.output } }) }}",
+          "jsonBody": "={{ JSON.stringify($json.payload) }}",
           "method": "POST",
           "options": {},
           "sendBody": true,
@@ -234,7 +234,7 @@
           320
         ],
         "parameters": {
-          "jsCode": "// Build the system prompt from the Config and Services tabs, so the client can change them without editing this workflow.\nconst cfg = {};\nfor (const r of $('Load Config').all()) cfg[r.json.key] = r.json.value;\nconst services = $('Load Services').all()\n  .map(r => `- ${r.json.service}: ${r.json.duration_min} min, ${r.json.price}${r.json.notes ? ' (' + r.json.notes + ')' : ''}`)\n  .join('\\n');\nconst msg = $('Extract Message').first().json;\nconst tz = cfg.timezone || 'UTC';\nconst now = new Date().toLocaleString('en-GB', { timeZone: tz, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nconst systemPrompt = `You are the WhatsApp assistant for ${cfg.business_name}, a ${cfg.business_type}.\n\nRULES\n1. Do not introduce yourself or say you are automated unless the customer asks who they are talking to, or it is their first message (then greet them once and name the clinic).\n2. For any question about the business (hours, prices, location, payment, policies, parking, children, what to bring), call the get_faq tool first and answer only from its results and the FACTS below. If the answer is not there, say you are not sure and offer to connect the customer with the team. Never invent facts, prices or availability.\n3. Booking, rescheduling and cancelling through this chat are coming soon. For now, if someone wants an appointment, ask which service and which day and time they prefer, and say the team will confirm.\n4. Never give medical advice or a diagnosis. If the message mentions severe pain, heavy bleeding, swelling, an injury or an emergency, reply with exactly: \"${cfg.emergency_message}\"\n5. Tone: ${cfg.tone} Reply in ${cfg.languages}.\n6. Keep replies short: at most 3 short paragraphs. Plain text for WhatsApp: no headings, no tables, no markdown.\n7. If the customer sent a voice note, image or other non-text message, politely ask them to type their question.\n\nFACTS\nAddress: ${cfg.address}\nOpening hours: Monday to Friday ${cfg.hours_mon_fri}; Saturday ${cfg.hours_sat}; Sunday ${cfg.hours_sun}\nCancellation policy: ${cfg.cancellation_policy}\nServices:\n${services}\n\nToday is ${now} (${tz}).\nCustomer's WhatsApp name: ${msg.name || 'unknown'}`;\n\nreturn [{ json: {\n  systemPrompt,\n  userText: msg.text || '[The customer sent a non-text message]',\n  from: msg.from\n} }];"
+          "jsCode": "// Build the system prompt from the Config and Services tabs, so the client can change them without editing this workflow.\nconst cfg = {};\nfor (const r of $('Load Config').all()) cfg[r.json.key] = r.json.value;\nconst services = $('Load Services').all()\n  .map(r => `- ${r.json.service}: ${r.json.duration_min} min, ${r.json.price}${r.json.notes ? ' (' + r.json.notes + ')' : ''}`)\n  .join('\\n');\nconst msg = $('Extract Message').first().json;\nconst tz = cfg.timezone || 'UTC';\nconst now = new Date().toLocaleString('en-GB', { timeZone: tz, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nconst systemPrompt = `You are the WhatsApp assistant for ${cfg.business_name}, a ${cfg.business_type}.\n\nRULES\n1. Do not introduce yourself or say you are automated unless the customer asks who they are talking to, or it is their first message (then greet them once and name the clinic).\n2. For any question about the business (hours, prices, location, payment, policies, parking, children, what to bring), call the get_faq tool first and answer only from its results and the FACTS below. If the answer is not there, say you are not sure and offer to connect the customer with the team. Never invent facts, prices or availability.\n3. BOOKING: find out the service and the day. Call check_availability and offer ONLY the times it returns (never invent times). When the customer picks a time, ask for their full name if you do not have it, then show a short summary (service, day, date, time, name) and ask them to confirm. Call book_appointment ONLY after they clearly say yes. Then confirm the booking details and mention the cancellation policy.\\n   RESCHEDULE/CANCEL: call list_my_appointments in the same turn to get the appointment_id. Confirm which appointment and the new time (via check_availability) and get a yes before calling reschedule_appointment or cancel_appointment. If a tool says the policy does not allow it, explain and offer the team.\\n   Convert words like today, tomorrow or next Friday into real dates using today's date below. Never show appointment IDs to the customer. If a tool returns ok:false, explain its message in plain words.\n4. Never give medical advice or a diagnosis. If the message mentions severe pain, heavy bleeding, swelling, an injury or an emergency, reply with exactly: \"${cfg.emergency_message}\"\n5. Tone: ${cfg.tone} Reply in ${cfg.languages}.\n6. Keep replies short: at most 3 short paragraphs. Plain text for WhatsApp: no headings, no tables, no markdown.\n7. If the customer sent a voice note, image or other non-text message, politely ask them to type their question.\\n8. TAPPABLE CHOICES: whenever the customer must pick from a short set (services, days, times, morning or afternoon, yes or no to a booking summary), end your reply with ONE line exactly like [[OPTIONS: option 1 | option 2 | option 3]]. Use 2 to 10 options, each at most 20 characters, for example: Fri 18 Dec | Sat 19 Dec, or 13:15 | 15:15 | 17:15, or Yes, book it | Change it. Do not repeat those options elsewhere in the text. Never use OPTIONS when you need free text such as a name.\n\nFACTS\nAddress: ${cfg.address}\nOpening hours: Monday to Friday ${cfg.hours_mon_fri}; Saturday ${cfg.hours_sat}; Sunday ${cfg.hours_sun}\nCancellation policy: ${cfg.cancellation_policy}\nServices:\n${services}\n\nToday is ${now} (${tz}).\nCustomer's WhatsApp name: ${msg.name || 'unknown'}`;\n\nreturn [{ json: {\n  systemPrompt,\n  userText: msg.text || '[The customer sent a non-text message]',\n  from: msg.from\n} }];"
         }
       },
       {
@@ -328,6 +328,509 @@
             "name": "Supabase (BrightSmile TEST)"
           }
         }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000020",
+        "name": "check_availability",
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          1420,
+          540
+        ],
+        "parameters": {
+          "description": "Get free appointment start times for one service on one date. Returns up to 5 times to offer. Always call this before offering times, and only offer times it returns.",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "JWhYWurxFOM2V37k"
+          },
+          "workflowInputs": {
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true,
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "action",
+                "id": "action",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "service",
+                "id": "service",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "date",
+                "id": "date",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "start",
+                "id": "start",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "customer_name",
+                "id": "customer_name",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "appointment_id",
+                "id": "appointment_id",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "action": "check_availability",
+              "appointment_id": "",
+              "customer_name": "",
+              "date": "={{ $fromAI('date', 'Date in YYYY-MM-DD format, in clinic time', 'string') }}",
+              "phone": "={{ $('Extract Message').first().json.from }}",
+              "service": "={{ $fromAI('service', 'Service name exactly as in the services list', 'string') }}",
+              "start": ""
+            }
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000021",
+        "name": "book_appointment",
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          1540,
+          540
+        ],
+        "parameters": {
+          "description": "Book an appointment. Only call after the customer replied yes to a summary of service, date, time and their name. The start must be one of the times from check_availability.",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "JWhYWurxFOM2V37k"
+          },
+          "workflowInputs": {
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true,
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "action",
+                "id": "action",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "service",
+                "id": "service",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "date",
+                "id": "date",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "start",
+                "id": "start",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "customer_name",
+                "id": "customer_name",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "appointment_id",
+                "id": "appointment_id",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "action": "book_appointment",
+              "appointment_id": "",
+              "customer_name": "={{ $fromAI('customer_name', 'Customer full name as they gave it', 'string') }}",
+              "date": "",
+              "phone": "={{ $('Extract Message').first().json.from }}",
+              "service": "={{ $fromAI('service', 'Service name exactly as in the services list', 'string') }}",
+              "start": "={{ $fromAI('start', 'Start in YYYY-MM-DDTHH:MM format, in clinic time, from check_availability', 'string') }}"
+            }
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000022",
+        "name": "list_my_appointments",
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          1660,
+          540
+        ],
+        "parameters": {
+          "description": "List this customer's upcoming appointments, with the appointment_id needed to reschedule or cancel. Call it in the same turn before any reschedule or cancel.",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "JWhYWurxFOM2V37k"
+          },
+          "workflowInputs": {
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true,
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "action",
+                "id": "action",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "service",
+                "id": "service",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "date",
+                "id": "date",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "start",
+                "id": "start",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "customer_name",
+                "id": "customer_name",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "appointment_id",
+                "id": "appointment_id",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "action": "list_my_appointments",
+              "appointment_id": "",
+              "customer_name": "",
+              "date": "",
+              "phone": "={{ $('Extract Message').first().json.from }}",
+              "service": "",
+              "start": ""
+            }
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000023",
+        "name": "reschedule_appointment",
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          1780,
+          540
+        ],
+        "parameters": {
+          "description": "Move an existing appointment to a new free start time. Only call after the customer said yes to the new time. Get appointment_id from list_my_appointments and the new start from check_availability.",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "JWhYWurxFOM2V37k"
+          },
+          "workflowInputs": {
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true,
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "action",
+                "id": "action",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "service",
+                "id": "service",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "date",
+                "id": "date",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "start",
+                "id": "start",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "customer_name",
+                "id": "customer_name",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "appointment_id",
+                "id": "appointment_id",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "action": "reschedule_appointment",
+              "appointment_id": "={{ $fromAI('appointment_id', 'appointment_id from list_my_appointments', 'string') }}",
+              "customer_name": "",
+              "date": "",
+              "phone": "={{ $('Extract Message').first().json.from }}",
+              "service": "",
+              "start": "={{ $fromAI('start', 'New start in YYYY-MM-DDTHH:MM format, in clinic time', 'string') }}"
+            }
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000024",
+        "name": "cancel_appointment",
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          1900,
+          540
+        ],
+        "parameters": {
+          "description": "Cancel an existing appointment. Only call after the customer confirmed which appointment and said yes. Get appointment_id from list_my_appointments.",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "JWhYWurxFOM2V37k"
+          },
+          "workflowInputs": {
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true,
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "action",
+                "id": "action",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "service",
+                "id": "service",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "date",
+                "id": "date",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "start",
+                "id": "start",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "customer_name",
+                "id": "customer_name",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "appointment_id",
+                "id": "appointment_id",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "action": "cancel_appointment",
+              "appointment_id": "={{ $fromAI('appointment_id', 'appointment_id from list_my_appointments', 'string') }}",
+              "customer_name": "",
+              "date": "",
+              "phone": "={{ $('Extract Message').first().json.from }}",
+              "service": "",
+              "start": ""
+            }
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000030",
+        "name": "Format Reply",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1380,
+          320
+        ],
+        "parameters": {
+          "jsCode": "// Turn the AI reply into a WhatsApp message: plain text, reply buttons (up to 3 options) or a list (4 to 10 options).\nconst raw = String($json.output || '');\nconst to = $('Extract Message').first().json.from;\nconst m = raw.match(/\\[\\[OPTIONS:([\\s\\S]*?)\\]\\]/);\nlet text = raw.replace(/\\[\\[OPTIONS:[\\s\\S]*?\\]\\]/g, '').trim() || 'Please choose an option:';\nlet opts = m ? m[1].split('|').map(s => s.trim()).filter(Boolean) : [];\nopts = [...new Set(opts)].slice(0, 10);\nlet payload;\nif (opts.length >= 2 && opts.length <= 3 && opts.every(o => o.length <= 20)) {\n  payload = { messaging_product: 'whatsapp', to, type: 'interactive', interactive: {\n    type: 'button',\n    body: { text: text.slice(0, 1024) },\n    action: { buttons: opts.map((o, i) => ({ type: 'reply', reply: { id: 'opt_' + i, title: o } })) }\n  } };\n} else if (opts.length >= 2) {\n  payload = { messaging_product: 'whatsapp', to, type: 'interactive', interactive: {\n    type: 'list',\n    body: { text: text.slice(0, 4096) },\n    action: { button: 'Choose', sections: [{ title: 'Options', rows: opts.map((o, i) => (o.length > 24 ? { id: 'opt_' + i, title: o.slice(0, 24), description: o.slice(0, 72) } : { id: 'opt_' + i, title: o })) }] }\n  } };\n} else {\n  if (opts.length === 1) text += '\\n\\n' + opts[0];\n  payload = { messaging_product: 'whatsapp', to, type: 'text', text: { body: text.slice(0, 4096) } };\n}\nreturn [{ json: { payload } }];"
+        }
       }
     ],
     "connections": {
@@ -415,17 +918,6 @@
           ]
         ]
       },
-      "AI Agent": {
-        "main": [
-          [
-            {
-              "node": "Send Reply",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
       "Gemini Chat Model": {
         "ai_languageModel": [
           [
@@ -458,6 +950,83 @@
             }
           ]
         ]
+      },
+      "check_availability": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "book_appointment": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "list_my_appointments": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "reschedule_appointment": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "cancel_appointment": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "AI Agent": {
+        "main": [
+          [
+            {
+              "node": "Format Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Format Reply": {
+        "main": [
+          [
+            {
+              "node": "Send Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "settings": {
@@ -472,9 +1041,9 @@
     "meta": null,
     "nodeGroups": [],
     "pinData": null,
-    "versionId": "9e6bcef1-1440-4ea2-8d11-8cdfe2824005",
-    "activeVersionId": "9e6bcef1-1440-4ea2-8d11-8cdfe2824005",
-    "versionCounter": 5,
+    "versionId": "16b9981d-3223-4392-81eb-4fe95bb856eb",
+    "activeVersionId": "16b9981d-3223-4392-81eb-4fe95bb856eb",
+    "versionCounter": 7,
     "triggerCount": 2,
     "sourceWorkflowId": null,
     "tags": [],
