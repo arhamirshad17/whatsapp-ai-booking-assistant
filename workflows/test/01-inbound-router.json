@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T04:11:53.609Z",
+    "updatedAt": "2026-12-16T04:24:29.854Z",
     "createdAt": "2026-12-15T23:20:58.780Z",
     "id": "BO1xANNgBTriN7Ih",
     "name": "[TEST] 01 Inbound Router",
@@ -168,7 +168,7 @@
         "typeVersion": 4.7,
         "alwaysOutputData": true,
         "position": [
-          480,
+          800,
           320
         ],
         "parameters": {
@@ -234,7 +234,7 @@
           320
         ],
         "parameters": {
-          "jsCode": "// Build the system prompt from the Config and Services tabs, so the client can change them without editing this workflow.\nconst cfg = {};\nfor (const r of $('Load Config').all()) cfg[r.json.key] = r.json.value;\nconst services = $('Load Services').all()\n  .map(r => `- ${r.json.service}: ${r.json.duration_min} min, ${r.json.price}${r.json.notes ? ' (' + r.json.notes + ')' : ''}`)\n  .join('\\n');\nconst msg = $('Extract Message').first().json;\nconst tz = cfg.timezone || 'UTC';\nconst now = new Date().toLocaleString('en-GB', { timeZone: tz, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nconst systemPrompt = `You are the WhatsApp assistant for ${cfg.business_name}, a ${cfg.business_type}.\n\nRULES\n1. Do not introduce yourself or say you are automated unless the customer asks who they are talking to, or it is their first message (then greet them once and name the clinic).\n2. For any question about the business (hours, prices, location, payment, policies, parking, children, what to bring), call the get_faq tool first and answer only from its results and the FACTS below. If the answer is not there, say you are not sure and offer to connect the customer with the team. Never invent facts, prices or availability.\n3. BOOKING: find out the service and the day. Call check_availability and offer ONLY the times it returns (never invent times). When the customer picks a time, ask for their full name if you do not have it, then show a short summary (service, day, date, time, name) and ask them to confirm. Call book_appointment ONLY after they clearly say yes. Then confirm the booking details and mention the cancellation policy.\\n   RESCHEDULE/CANCEL: call list_my_appointments in the same turn to get the appointment_id. Confirm which appointment and the new time (via check_availability) and get a yes before calling reschedule_appointment or cancel_appointment. If a tool says the policy does not allow it, explain and offer the team.\\n   Convert words like today, tomorrow or next Friday into real dates using today's date below. Never show appointment IDs to the customer. If a tool returns ok:false, explain its message in plain words.\n4. Never give medical advice or a diagnosis. If the message mentions severe pain, heavy bleeding, swelling, an injury or an emergency, reply with exactly: \"${cfg.emergency_message}\"\n5. Tone: ${cfg.tone} Reply in ${cfg.languages}.\n6. Keep replies short: at most 3 short paragraphs. Plain text for WhatsApp: no headings, no tables, no markdown.\n7. If the customer sent a voice note, image or other non-text message, politely ask them to type their question.\\n8. TAPPABLE CHOICES: whenever the customer must pick from a short set (services, days, times, morning or afternoon, yes or no to a booking summary), end your reply with ONE line exactly like [[OPTIONS: option 1 | option 2 | option 3]]. Use 2 to 10 options, each at most 20 characters, for example: Fri 18 Dec | Sat 19 Dec, or 13:15 | 15:15 | 17:15, or Yes, book it | Change it. Do not repeat those options elsewhere in the text. Never use OPTIONS when you need free text such as a name.\n\nFACTS\nAddress: ${cfg.address}\nOpening hours: Monday to Friday ${cfg.hours_mon_fri}; Saturday ${cfg.hours_sat}; Sunday ${cfg.hours_sun}\nCancellation policy: ${cfg.cancellation_policy}\nServices:\n${services}\n\nToday is ${now} (${tz}).\nCustomer's WhatsApp name: ${msg.name || 'unknown'}`;\n\nreturn [{ json: {\n  systemPrompt,\n  userText: msg.text || '[The customer sent a non-text message]',\n  from: msg.from\n} }];"
+          "jsCode": "// Build the system prompt from the Config and Services tabs, so the client can change them without editing this workflow.\nconst cfg = {};\nfor (const r of $('Load Config').all()) cfg[r.json.key] = r.json.value;\nconst services = $('Load Services').all()\n  .map(r => `- ${r.json.service}: ${r.json.duration_min} min, ${r.json.price}${r.json.notes ? ' (' + r.json.notes + ')' : ''}`)\n  .join('\\n');\nconst msg = $('Extract Message').first().json;\nconst tz = cfg.timezone || 'UTC';\nconst now = new Date().toLocaleString('en-GB', { timeZone: tz, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nconst systemPrompt = `You are the WhatsApp assistant for ${cfg.business_name}, a ${cfg.business_type}.\n\nRULES\n1. Do not introduce yourself or say you are automated unless the customer asks who they are talking to, or it is their first message (then greet them once and name the clinic).\n2. For any question about the business (hours, prices, location, payment, policies, parking, children, what to bring), call the get_faq tool first and answer only from its results and the FACTS below. If the answer is not there, say you are not sure and offer to connect the customer with the team; if they accept, call request_human. Never invent facts, prices or availability.\n3. BOOKING: find out the service and the day. Call check_availability and offer ONLY the times it returns (never invent times). When the customer picks a time, ask for their full name if you do not have it, then show a short summary (service, day, date, time, name) and ask them to confirm. Call book_appointment ONLY after they clearly say yes. Then confirm the booking details and mention the cancellation policy.\\n   RESCHEDULE/CANCEL: call list_my_appointments in the same turn to get the appointment_id. Confirm which appointment and the new time (via check_availability) and get a yes before calling reschedule_appointment or cancel_appointment. If a tool says the policy does not allow it, explain and offer the team.\\n   Convert words like today, tomorrow or next Friday into real dates using today's date below. Never show appointment IDs to the customer. If a tool returns ok:false, explain its message in plain words.\n4. Never give medical advice or a diagnosis. If the message mentions severe pain, heavy bleeding, swelling, an injury or an emergency, call request_human with reason emergency AND reply with exactly: \"${cfg.emergency_message}\"\n5. Tone: ${cfg.tone} Reply in ${cfg.languages}.\n6. Keep replies short: at most 3 short paragraphs. Plain text for WhatsApp: no headings, no tables, no markdown.\n7. If the customer sent a voice note, image or other non-text message, politely ask them to type their question.\\n9. HANDOFF: call request_human when the customer asks for a person, complains, has a billing issue, when a tool says a policy blocks their request and they still want it, or when you could not understand them twice in a row. Then tell them a team member will contact them during opening hours, and stop trying to solve it yourself.\\n8. TAPPABLE CHOICES: whenever the customer must pick from a short set (services, days, times, morning or afternoon, yes or no to a booking summary), end your reply with ONE line exactly like [[OPTIONS: option 1 | option 2 | option 3]]. Use 2 to 10 options, each at most 20 characters, for example: Fri 18 Dec | Sat 19 Dec, or 13:15 | 15:15 | 17:15, or Yes, book it | Change it. Do not repeat those options elsewhere in the text. Never use OPTIONS when you need free text such as a name.\n\nFACTS\nAddress: ${cfg.address}\nOpening hours: Monday to Friday ${cfg.hours_mon_fri}; Saturday ${cfg.hours_sat}; Sunday ${cfg.hours_sun}\nCancellation policy: ${cfg.cancellation_policy}\nServices:\n${services}\n\nToday is ${now} (${tz}).\nCustomer's WhatsApp name: ${msg.name || 'unknown'}`;\n\nreturn [{ json: {\n  systemPrompt,\n  userText: msg.text || '[The customer sent a non-text message]',\n  from: msg.from\n} }];"
         }
       },
       {
@@ -831,6 +831,160 @@
         "parameters": {
           "jsCode": "// Turn the AI reply into a WhatsApp message: plain text, reply buttons (up to 3 options) or a list (4 to 10 options).\nconst raw = String($json.output || '');\nconst to = $('Extract Message').first().json.from;\nconst m = raw.match(/\\[\\[OPTIONS:([\\s\\S]*?)\\]\\]/);\nlet text = raw.replace(/\\[\\[OPTIONS:[\\s\\S]*?\\]\\]/g, '').trim() || 'Please choose an option:';\nlet opts = m ? m[1].split('|').map(s => s.trim()).filter(Boolean) : [];\nopts = [...new Set(opts)].slice(0, 10);\nlet payload;\nif (opts.length >= 2 && opts.length <= 3 && opts.every(o => o.length <= 20)) {\n  payload = { messaging_product: 'whatsapp', to, type: 'interactive', interactive: {\n    type: 'button',\n    body: { text: text.slice(0, 1024) },\n    action: { buttons: opts.map((o, i) => ({ type: 'reply', reply: { id: 'opt_' + i, title: o } })) }\n  } };\n} else if (opts.length >= 2) {\n  payload = { messaging_product: 'whatsapp', to, type: 'interactive', interactive: {\n    type: 'list',\n    body: { text: text.slice(0, 4096) },\n    action: { button: 'Choose', sections: [{ title: 'Options', rows: opts.map((o, i) => (o.length > 24 ? { id: 'opt_' + i, title: o.slice(0, 24), description: o.slice(0, 72) } : { id: 'opt_' + i, title: o })) }] }\n  } };\n} else {\n  if (opts.length === 1) text += '\\n\\n' + opts[0];\n  payload = { messaging_product: 'whatsapp', to, type: 'text', text: { body: text.slice(0, 4096) } };\n}\nreturn [{ json: { payload } }];"
         }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000040",
+        "name": "Upsert Contact",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "position": [
+          400,
+          160
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.from, $json.name || ''] }}"
+          },
+          "query": "insert into contacts (phone, name, last_message_at) values ($1, $2, now())\non conflict (phone) do update set\n  name = coalesce(nullif(excluded.name, ''), contacts.name),\n  last_message_at = now(),\n  handoff_active = case when contacts.handoff_active and contacts.handoff_started_at < now() - interval '24 hours' then false else contacts.handoff_active end\nreturning handoff_active, opted_out;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000041",
+        "name": "In Handoff?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          600,
+          160
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "h1",
+                "leftValue": "={{ $json.handoff_active }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000042",
+        "name": "Forward to Staff",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "onError": "continueRegularOutput",
+        "position": [
+          800,
+          60
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ channel: 'brightsmile-alerts', unfurl_links: false, text: ':speech_balloon: *New message during handoff* from ' + ($('Extract Message').first().json.name || 'customer') + ' (+' + $('Extract Message').first().json.from + '):\\n> ' + ($('Extract Message').first().json.text || '[non-text message]') + '\\nThe bot did not reply.' }) }}",
+          "method": "POST",
+          "nodeCredentialType": "slackApi",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "https://slack.com/api/chat.postMessage"
+        },
+        "credentials": {
+          "slackApi": {
+            "id": "yaENc9r5GQkoHXu1",
+            "name": "Slack account 2"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000043",
+        "name": "request_human",
+        "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+        "typeVersion": 2.2,
+        "position": [
+          2020,
+          540
+        ],
+        "parameters": {
+          "description": "Hand the chat to a human staff member and alert them. Use when the customer asks for a person, complains, has a billing issue, describes an emergency, when a policy blocks what they want, or when you could not understand them twice. After calling it, tell the customer a team member will contact them.",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "yfrtKmrSwgzFItPb"
+          },
+          "workflowInputs": {
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true,
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "name",
+                "id": "name",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "reason",
+                "id": "reason",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "summary",
+                "id": "summary",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "name": "={{ $('Extract Message').first().json.name }}",
+              "phone": "={{ $('Extract Message').first().json.from }}",
+              "reason": "={{ $fromAI('reason', 'Short reason, for example: asked for a person, complaint, emergency, policy, not understood', 'string') }}",
+              "summary": "={{ $fromAI('summary', 'One or two sentences for staff: what the customer wants and anything already agreed', 'string') }}"
+            }
+          }
+        }
       }
     ],
     "connections": {
@@ -870,17 +1024,6 @@
               "index": 0,
               "node": "Extract Message",
               "type": "main"
-            }
-          ]
-        ]
-      },
-      "Extract Message": {
-        "main": [
-          [
-            {
-              "node": "Load Config",
-              "type": "main",
-              "index": 0
             }
           ]
         ]
@@ -1027,6 +1170,57 @@
             }
           ]
         ]
+      },
+      "Extract Message": {
+        "main": [
+          [
+            {
+              "node": "Upsert Contact",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Upsert Contact": {
+        "main": [
+          [
+            {
+              "node": "In Handoff?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "In Handoff?": {
+        "main": [
+          [
+            {
+              "node": "Forward to Staff",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Load Config",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "request_human": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "settings": {
@@ -1041,9 +1235,9 @@
     "meta": null,
     "nodeGroups": [],
     "pinData": null,
-    "versionId": "16b9981d-3223-4392-81eb-4fe95bb856eb",
-    "activeVersionId": "16b9981d-3223-4392-81eb-4fe95bb856eb",
-    "versionCounter": 7,
+    "versionId": "3ef36995-1d95-46f0-9c67-1acda31a9f4e",
+    "activeVersionId": "3ef36995-1d95-46f0-9c67-1acda31a9f4e",
+    "versionCounter": 8,
     "triggerCount": 2,
     "sourceWorkflowId": null,
     "tags": [],

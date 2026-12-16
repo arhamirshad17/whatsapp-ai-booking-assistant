@@ -1,0 +1,249 @@
+[
+  {
+    "updatedAt": "2026-12-16T04:23:55.324Z",
+    "createdAt": "2026-12-16T04:23:50.082Z",
+    "id": "JhP75iZNjnLSzofy",
+    "name": "[TEST] 05 Release Handoff",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "r5000000-0000-4000-8000-000000000001",
+        "name": "Release Link",
+        "webhookId": "r5000000-0000-4000-8000-0000000000a1",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "httpMethod": "GET",
+          "options": {},
+          "path": "handoff-release",
+          "responseMode": "responseNode"
+        }
+      },
+      {
+        "id": "r5000000-0000-4000-8000-000000000002",
+        "name": "Expected Sig",
+        "type": "n8n-nodes-base.crypto",
+        "typeVersion": 1,
+        "position": [
+          200,
+          0
+        ],
+        "parameters": {
+          "action": "hmac",
+          "dataPropertyName": "expected",
+          "encoding": "hex",
+          "secret": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
+          "type": "SHA256",
+          "value": "={{ String($json.query.phone || '').replace(/\\D/g, '') }}"
+        }
+      },
+      {
+        "id": "r5000000-0000-4000-8000-000000000003",
+        "name": "Valid Link?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          400,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "v1",
+                "leftValue": "={{ $json.expected }}",
+                "operator": {
+                  "operation": "equals",
+                  "type": "string"
+                },
+                "rightValue": "={{ $json.query.sig }}"
+              },
+              {
+                "id": "v2",
+                "leftValue": "={{ $json.query.phone }}",
+                "operator": {
+                  "operation": "notEmpty",
+                  "singleValue": true,
+                  "type": "string"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "r5000000-0000-4000-8000-000000000004",
+        "name": "Clear Handoff",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "position": [
+          600,
+          -80
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [String($json.query.phone).replace(/\\D/g, '')] }}"
+          },
+          "query": "update contacts set handoff_active = false where phone = $1 returning phone;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "r5000000-0000-4000-8000-000000000005",
+        "name": "Released Page",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.1,
+        "position": [
+          800,
+          -80
+        ],
+        "parameters": {
+          "options": {
+            "responseHeaders": {
+              "entries": [
+                {
+                  "name": "Content-Type",
+                  "value": "text/html; charset=utf-8"
+                }
+              ]
+            }
+          },
+          "respondWith": "text",
+          "responseBody": "=<html><body style=\"font-family:sans-serif;padding:40px\"><h2>Chat released</h2><p>The WhatsApp assistant will answer +{{ $('Release Link').first().json.query.phone }} again from their next message.</p></body></html>"
+        }
+      },
+      {
+        "id": "r5000000-0000-4000-8000-000000000006",
+        "name": "Invalid Page",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.1,
+        "position": [
+          600,
+          80
+        ],
+        "parameters": {
+          "options": {
+            "responseCode": 403
+          },
+          "respondWith": "text",
+          "responseBody": "Invalid or expired link."
+        }
+      }
+    ],
+    "connections": {
+      "Clear Handoff": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Released Page",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Expected Sig": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Valid Link?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Release Link": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Expected Sig",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Valid Link?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Clear Handoff",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Invalid Page",
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "saveDataErrorExecution": "all",
+      "saveDataSuccessExecution": "all",
+      "executionOrder": "v1",
+      "availableInMCP": true
+    },
+    "staticData": null,
+    "meta": null,
+    "nodeGroups": [],
+    "pinData": null,
+    "versionId": "55277d72-f33c-483b-ba59-a55949a65056",
+    "activeVersionId": "55277d72-f33c-483b-ba59-a55949a65056",
+    "versionCounter": 1,
+    "triggerCount": 1,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-12-16T04:23:50.085Z",
+        "createdAt": "2026-12-16T04:23:50.085Z",
+        "role": "workflow:owner",
+        "workflowId": "JhP75iZNjnLSzofy",
+        "projectId": "CaDE2janvHfqxvlt",
+        "project": {
+          "updatedAt": "2026-11-12T10:34:51.662Z",
+          "createdAt": "2026-11-08T20:32:22.477Z",
+          "id": "CaDE2janvHfqxvlt",
+          "name": "ARHAM IRSHAD <arhamirshad9217@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "79c2d10e-c339-4c3f-8ec6-25cf77a6f3d6"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]

@@ -1,0 +1,338 @@
+[
+  {
+    "updatedAt": "2026-12-16T13:55:38.623Z",
+    "createdAt": "2026-12-16T04:23:40.348Z",
+    "id": "yfrtKmrSwgzFItPb",
+    "name": "[TEST] 05 Handoff",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "d5000000-0000-4000-8000-000000000001",
+        "name": "Start",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.1,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "workflowInputs",
+          "workflowInputs": {
+            "values": [
+              {
+                "name": "phone"
+              },
+              {
+                "name": "name"
+              },
+              {
+                "name": "reason"
+              },
+              {
+                "name": "summary"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "d5000000-0000-4000-8000-000000000002",
+        "name": "Set Handoff",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "position": [
+          200,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [String($json.phone).replace(/\\D/g, ''), $json.name || '', $json.reason || 'not given'] }}"
+          },
+          "query": "insert into contacts (phone, name, last_message_at, handoff_active, handoff_started_at, handoff_reason) values ($1, $2, now(), true, now(), $3)\non conflict (phone) do update set handoff_active = true, handoff_started_at = now(), handoff_reason = excluded.handoff_reason\nreturning phone;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "d5000000-0000-4000-8000-000000000003",
+        "name": "Last Messages",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "alwaysOutputData": true,
+        "onError": "continueRegularOutput",
+        "position": [
+          400,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.phone] }}"
+          },
+          "query": "select coalesce(message->>'type', message->'data'->>'type') as role, coalesce(message->>'content', message->'data'->>'content', message->'kwargs'->>'content') as content from n8n_chat_histories where session_id = $1 order by id desc limit 20;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "d5000000-0000-4000-8000-000000000004",
+        "name": "Sign Release Link",
+        "type": "n8n-nodes-base.crypto",
+        "typeVersion": 1,
+        "executeOnce": true,
+        "position": [
+          1000,
+          0
+        ],
+        "parameters": {
+          "action": "hmac",
+          "dataPropertyName": "sig",
+          "encoding": "hex",
+          "secret": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
+          "type": "SHA256",
+          "value": "={{ $('Set Handoff').first().json.phone }}"
+        }
+      },
+      {
+        "id": "d5000000-0000-4000-8000-000000000005",
+        "name": "Build Alert",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1200,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const s = $('Start').first().json;\nconst phone = $('Set Handoff').first().json.phone;\nconst sig = $('Sign Release Link').first().json.sig;\nconst hist = $('Prep History').first().json;\nconst ai = $('Summarize').first().json;\n// AI summary of the conversation; falls back to the bot's own one-line summary if Gemini fails.\nconst convo = (ai.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(' ').trim() || s.summary || '-';\nconst base = ($env.WEBHOOK_URL || '').replace(/\\/$/, '');\nconst releaseUrl = `${base}/webhook/handoff-release?phone=${phone}&sig=${sig}`;\nconst urgent = /emergen|bleed|swell|injur|severe/i.test(`${s.reason} ${s.summary}`);\nconst text = `${urgent ? ':rotating_light: *URGENT* ' : ':raising_hand: '}*Customer needs a person* (${$env.ENV || 'TEST'})\\n` +\n  `*Customer:* ${s.name || 'unknown'} (+${phone})\\n` +\n  `*Reason:* ${s.reason || 'not given'}\\n` +\n  `*Conversation summary* (last ${hist.count} messages):\\n> ${convo.replace(/\\n+/g, ' ')}\\n` +\n  `*Latest request:* ${s.summary || '-'}\\n\\n` +\n  `The bot is now silent for this customer. Contact them at +${phone}.\\n` +\n  `<${releaseUrl}|Release the chat back to the bot> (it also releases itself after 24 hours)`;\nreturn [{ json: { channel: 'brightsmile-alerts', text } }];"
+        }
+      },
+      {
+        "id": "d5000000-0000-4000-8000-000000000006",
+        "name": "Slack Alert",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "onError": "continueRegularOutput",
+        "position": [
+          1400,
+          0
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ channel: $json.channel, text: $json.text, unfurl_links: false }) }}",
+          "method": "POST",
+          "nodeCredentialType": "slackApi",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "https://slack.com/api/chat.postMessage"
+        },
+        "credentials": {
+          "slackApi": {
+            "id": "yaENc9r5GQkoHXu1",
+            "name": "Slack account 2"
+          }
+        }
+      },
+      {
+        "id": "d5000000-0000-4000-8000-000000000007",
+        "name": "Result",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1600,
+          0
+        ],
+        "parameters": {
+          "jsCode": "return [{ json: { ok: true, handed_off: true, staff_alerted: $json.ok === true, slack_error: $json.ok ? null : ($json.error || null), message: 'A team member has been alerted. Tell the customer a person will contact them, and do not try to solve the issue yourself.' } }];"
+        }
+      },
+      {
+        "id": "d5000000-0000-4000-8000-000000000010",
+        "name": "Prep History",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "executeOnce": true,
+        "position": [
+          600,
+          160
+        ],
+        "parameters": {
+          "jsCode": "// Build a short transcript of the last 8 real messages (memory also stores internal tool steps, which we skip).\nconst s = $('Start').first().json;\nconst clean = t => String(t).replace(/\\[\\[OPTIONS:[\\s\\S]*?\\]\\]/g, '').trim().slice(0, 400);\nconst msgs = $('Last Messages').all().map(i => i.json)\n  .filter(m => (m.role === 'human' || m.role === 'ai') && m.content && !/^\\s*[\\[{]/.test(m.content))\n  .slice(0, 8).reverse();\nconst transcript = msgs.map(m => `${m.role === 'human' ? 'Customer' : 'Bot'}: ${clean(m.content)}`).join('\\n');\nconst prompt = `You write handoff notes for dental clinic staff. In 2 to 3 short sentences, summarise this WhatsApp conversation: what the customer wants, anything already booked or agreed (service, day, time), and why they now need a person. Plain text only, no bullet points, no greeting.\\n\\nReason for handoff: ${s.reason || 'not given'}\\nCustomer's latest request: ${s.summary || '-'}\\n\\nConversation, oldest first:\\n${transcript || '(no earlier messages)'}`;\nreturn [{ json: { transcript, count: msgs.length, prompt } }];"
+        }
+      },
+      {
+        "id": "d5000000-0000-4000-8000-000000000011",
+        "name": "Summarize",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "onError": "continueRegularOutput",
+        "position": [
+          800,
+          160
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ contents: [{ role: 'user', parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 200 } }) }}",
+          "method": "POST",
+          "nodeCredentialType": "googlePalmApi",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+        },
+        "credentials": {
+          "googlePalmApi": {
+            "id": "5peqVYC8qsn8LOo5",
+            "name": "Google Gemini(PaLM) Api account"
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Build Alert": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Slack Alert",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Set Handoff": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Last Messages",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Sign Release Link": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Build Alert",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Slack Alert": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Result",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Start": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Set Handoff",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Last Messages": {
+        "main": [
+          [
+            {
+              "node": "Prep History",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Prep History": {
+        "main": [
+          [
+            {
+              "node": "Summarize",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Summarize": {
+        "main": [
+          [
+            {
+              "node": "Sign Release Link",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "saveDataErrorExecution": "all",
+      "saveDataSuccessExecution": "all",
+      "executionOrder": "v1",
+      "availableInMCP": true
+    },
+    "staticData": null,
+    "meta": null,
+    "nodeGroups": [],
+    "pinData": null,
+    "versionId": "42c0b694-9d2e-42d7-9e53-fb9a1f97bb3a",
+    "activeVersionId": "42c0b694-9d2e-42d7-9e53-fb9a1f97bb3a",
+    "versionCounter": 4,
+    "triggerCount": 0,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-12-16T04:23:40.350Z",
+        "createdAt": "2026-12-16T04:23:40.350Z",
+        "role": "workflow:owner",
+        "workflowId": "yfrtKmrSwgzFItPb",
+        "projectId": "CaDE2janvHfqxvlt",
+        "project": {
+          "updatedAt": "2026-11-12T10:34:51.662Z",
+          "createdAt": "2026-11-08T20:32:22.477Z",
+          "id": "CaDE2janvHfqxvlt",
+          "name": "ARHAM IRSHAD <arhamirshad9217@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "79c2d10e-c339-4c3f-8ec6-25cf77a6f3d6"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]
