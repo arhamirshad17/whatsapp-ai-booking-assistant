@@ -1,1 +1,473 @@
-[{"updatedAt":"2026-12-16T01:12:23.330Z","createdAt":"2026-12-15T23:20:58.780Z","id":"BO1xANNgBTriN7Ih","name":"[TEST] 01 Inbound Router","description":null,"active":true,"isArchived":false,"nodes":[{"id":"c1000000-0000-4000-8000-000000000001","name":"Meta Verify (GET)","webhookId":"c1000000-0000-4000-8000-0000000000a1","notes":"Meta calls this once when you register the webhook.","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"parameters":{"httpMethod":"GET","options":{},"path":"whatsapp","responseMode":"responseNode"}},{"id":"c1000000-0000-4000-8000-000000000002","name":"Token Matches?","type":"n8n-nodes-base.if","typeVersion":2,"position":[240,0],"parameters":{"conditions":{"combinator":"and","conditions":[{"id":"d1","leftValue":"={{ $json.query['hub.mode'] }}","operator":{"operation":"equals","type":"string"},"rightValue":"subscribe"},{"id":"d2","leftValue":"={{ $json.query['hub.verify_token'] }}","operator":{"operation":"equals","type":"string"},"rightValue":"={{ $env.WHATSAPP_VERIFY_TOKEN }}"}],"options":{"caseSensitive":true,"leftValue":"","typeValidation":"loose"}},"options":{}}},{"id":"c1000000-0000-4000-8000-000000000003","name":"Return Challenge","type":"n8n-nodes-base.respondToWebhook","typeVersion":1.1,"position":[480,-100],"parameters":{"options":{"responseCode":200},"respondWith":"text","responseBody":"={{ $json.query['hub.challenge'] }}"}},{"id":"c1000000-0000-4000-8000-000000000004","name":"Reject (403)","type":"n8n-nodes-base.respondToWebhook","typeVersion":1.1,"position":[480,100],"parameters":{"options":{"responseCode":403},"respondWith":"text","responseBody":"Forbidden"}},{"id":"c1000000-0000-4000-8000-000000000005","name":"WhatsApp Event (POST)","webhookId":"c1000000-0000-4000-8000-0000000000a2","notes":"Returns 200 to Meta immediately, then processes the message.","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,320],"parameters":{"httpMethod":"POST","options":{},"path":"whatsapp","responseMode":"onReceived"}},{"id":"c1000000-0000-4000-8000-000000000006","name":"Extract Message","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,320],"parameters":{"jsCode":"// Pull the customer message out of Meta's payload.\n// Status updates (sent/delivered/read) have no messages[] and are dropped here.\nconst body = $input.first().json.body || {};\nconst value = body.entry?.[0]?.changes?.[0]?.value || {};\nconst msg = value.messages?.[0];\nif (!msg) return [];\n\nlet text = '';\nif (msg.type === 'text') text = msg.text?.body || '';\nelse if (msg.type === 'interactive') text = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '';\nelse if (msg.type === 'button') text = msg.button?.text || '';\n\nreturn [{ json: {\n  from: msg.from,\n  wamid: msg.id,\n  type: msg.type,\n  text,\n  name: value.contacts?.[0]?.profile?.name || '',\n  receivedAt: new Date(Number(msg.timestamp) * 1000).toISOString()\n} }];"}},{"id":"c1000000-0000-4000-8000-000000000007","name":"Send Reply","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"retryOnFail":true,"maxTries":3,"waitBetweenTries":2000,"position":[1500,320],"parameters":{"authentication":"genericCredentialType","genericAuthType":"httpHeaderAuth","jsonBody":"={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Extract Message').first().json.from, type: 'text', text: { body: $json.output } }) }}","method":"POST","options":{},"sendBody":true,"specifyBody":"json","url":"=https://graph.facebook.com/v27.0/{{ $env.WA_PHONE_NUMBER_ID }}/messages"},"credentials":{"httpHeaderAuth":{"id":"NgAYVIl1MoBjGBQM","name":"WhatsApp Token (TEST)"}}},{"id":"c1000000-0000-4000-8000-000000000010","name":"Load Config","type":"n8n-nodes-base.googleSheets","typeVersion":4.7,"alwaysOutputData":true,"position":[480,320],"parameters":{"documentId":{"__rl":true,"mode":"id","value":"15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"},"operation":"read","options":{},"sheetName":{"__rl":true,"mode":"name","value":"Config"}},"credentials":{"googleSheetsOAuth2Api":{"id":"do1IX8tEkGDsBWhJ","name":"Google Sheets (BrightSmile)"}}},{"id":"c1000000-0000-4000-8000-000000000011","name":"Load Services","type":"n8n-nodes-base.googleSheets","typeVersion":4.7,"executeOnce":true,"alwaysOutputData":true,"position":[700,320],"parameters":{"documentId":{"__rl":true,"mode":"id","value":"15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"},"operation":"read","options":{},"sheetName":{"__rl":true,"mode":"name","value":"Services"}},"credentials":{"googleSheetsOAuth2Api":{"id":"do1IX8tEkGDsBWhJ","name":"Google Sheets (BrightSmile)"}}},{"id":"c1000000-0000-4000-8000-000000000012","name":"Build Prompt","type":"n8n-nodes-base.code","typeVersion":2,"position":[920,320],"parameters":{"jsCode":"// Build the system prompt from the Config and Services tabs, so the client can change them without editing this workflow.\nconst cfg = {};\nfor (const r of $('Load Config').all()) cfg[r.json.key] = r.json.value;\nconst services = $('Load Services').all()\n  .map(r => `- ${r.json.service}: ${r.json.duration_min} min, ${r.json.price}${r.json.notes ? ' (' + r.json.notes + ')' : ''}`)\n  .join('\\n');\nconst msg = $('Extract Message').first().json;\nconst tz = cfg.timezone || 'UTC';\nconst now = new Date().toLocaleString('en-GB', { timeZone: tz, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nconst systemPrompt = `You are the WhatsApp assistant for ${cfg.business_name}, a ${cfg.business_type}.\n\nRULES\n1. Do not introduce yourself or say you are automated unless the customer asks who they are talking to, or it is their first message (then greet them once and name the clinic).\n2. For any question about the business (hours, prices, location, payment, policies, parking, children, what to bring), call the get_faq tool first and answer only from its results and the FACTS below. If the answer is not there, say you are not sure and offer to connect the customer with the team. Never invent facts, prices or availability.\n3. Booking, rescheduling and cancelling through this chat are coming soon. For now, if someone wants an appointment, ask which service and which day and time they prefer, and say the team will confirm.\n4. Never give medical advice or a diagnosis. If the message mentions severe pain, heavy bleeding, swelling, an injury or an emergency, reply with exactly: \"${cfg.emergency_message}\"\n5. Tone: ${cfg.tone} Reply in ${cfg.languages}.\n6. Keep replies short: at most 3 short paragraphs. Plain text for WhatsApp: no headings, no tables, no markdown.\n7. If the customer sent a voice note, image or other non-text message, politely ask them to type their question.\n\nFACTS\nAddress: ${cfg.address}\nOpening hours: Monday to Friday ${cfg.hours_mon_fri}; Saturday ${cfg.hours_sat}; Sunday ${cfg.hours_sun}\nCancellation policy: ${cfg.cancellation_policy}\nServices:\n${services}\n\nToday is ${now} (${tz}).\nCustomer's WhatsApp name: ${msg.name || 'unknown'}`;\n\nreturn [{ json: {\n  systemPrompt,\n  userText: msg.text || '[The customer sent a non-text message]',\n  from: msg.from\n} }];"}},{"id":"c1000000-0000-4000-8000-000000000013","name":"AI Agent","type":"@n8n/n8n-nodes-langchain.agent","typeVersion":3.1,"position":[1140,320],"parameters":{"options":{"systemMessage":"={{ $json.systemPrompt }}"},"promptType":"define","text":"={{ $json.userText }}"}},{"id":"c1000000-0000-4000-8000-000000000014","name":"Gemini Chat Model","type":"@n8n/n8n-nodes-langchain.lmChatGoogleGemini","typeVersion":1.2,"position":[1080,540],"parameters":{"modelName":"models/gemini-3.5-flash-lite","options":{"temperature":0.2}},"credentials":{"googlePalmApi":{"id":"5peqVYC8qsn8LOo5","name":"Google Gemini(PaLM) Api account"}}},{"id":"c1000000-0000-4000-8000-000000000015","name":"get_faq","type":"n8n-nodes-base.googleSheetsTool","typeVersion":4.7,"position":[1260,540],"parameters":{"documentId":{"__rl":true,"mode":"id","value":"15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"},"operation":"read","options":{},"sheetName":{"__rl":true,"mode":"name","value":"FAQ"},"toolDescription":"Returns the clinic's FAQ list (question, answer, keywords). Call this before answering any question about the business, then answer only from the matching rows."},"credentials":{"googleSheetsOAuth2Api":{"id":"do1IX8tEkGDsBWhJ","name":"Google Sheets (BrightSmile)"}}}],"connections":{"Meta Verify (GET)":{"main":[[{"index":0,"node":"Token Matches?","type":"main"}]]},"Token Matches?":{"main":[[{"index":0,"node":"Return Challenge","type":"main"}],[{"index":0,"node":"Reject (403)","type":"main"}]]},"WhatsApp Event (POST)":{"main":[[{"index":0,"node":"Extract Message","type":"main"}]]},"Extract Message":{"main":[[{"node":"Load Config","type":"main","index":0}]]},"Load Config":{"main":[[{"node":"Load Services","type":"main","index":0}]]},"Load Services":{"main":[[{"node":"Build Prompt","type":"main","index":0}]]},"Build Prompt":{"main":[[{"node":"AI Agent","type":"main","index":0}]]},"AI Agent":{"main":[[{"node":"Send Reply","type":"main","index":0}]]},"Gemini Chat Model":{"ai_languageModel":[[{"node":"AI Agent","type":"ai_languageModel","index":0}]]},"get_faq":{"ai_tool":[[{"node":"AI Agent","type":"ai_tool","index":0}]]}},"settings":{"saveExecutionProgress":true,"saveManualExecutions":true,"saveDataErrorExecution":"all","saveDataSuccessExecution":"all","executionOrder":"v1","availableInMCP":true},"staticData":null,"meta":null,"nodeGroups":[],"pinData":null,"versionId":"de8a5cc3-1232-4153-80c5-e01ad6c9272a","activeVersionId":"de8a5cc3-1232-4153-80c5-e01ad6c9272a","versionCounter":4,"triggerCount":2,"sourceWorkflowId":null,"tags":[],"shared":[{"updatedAt":"2026-12-15T23:20:58.794Z","createdAt":"2026-12-15T23:20:58.794Z","role":"workflow:owner","workflowId":"BO1xANNgBTriN7Ih","projectId":"CaDE2janvHfqxvlt","project":{"updatedAt":"2026-11-12T10:34:51.662Z","createdAt":"2026-11-08T20:32:22.477Z","id":"CaDE2janvHfqxvlt","name":"ARHAM IRSHAD <arhamirshad9217@gmail.com>","type":"personal","icon":null,"description":null,"customTelemetryTags":[],"creatorId":"79c2d10e-c339-4c3f-8ec6-25cf77a6f3d6"}}],"versionMetadata":{"name":null,"description":null}}]
+[
+  {
+    "updatedAt": "2026-12-16T01:12:23.330Z",
+    "createdAt": "2026-12-15T23:20:58.780Z",
+    "id": "BO1xANNgBTriN7Ih",
+    "name": "[TEST] 01 Inbound Router",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "c1000000-0000-4000-8000-000000000001",
+        "name": "Meta Verify (GET)",
+        "webhookId": "c1000000-0000-4000-8000-0000000000a1",
+        "notes": "Meta calls this once when you register the webhook.",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "httpMethod": "GET",
+          "options": {},
+          "path": "whatsapp",
+          "responseMode": "responseNode"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000002",
+        "name": "Token Matches?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          240,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "d1",
+                "leftValue": "={{ $json.query['hub.mode'] }}",
+                "operator": {
+                  "operation": "equals",
+                  "type": "string"
+                },
+                "rightValue": "subscribe"
+              },
+              {
+                "id": "d2",
+                "leftValue": "={{ $json.query['hub.verify_token'] }}",
+                "operator": {
+                  "operation": "equals",
+                  "type": "string"
+                },
+                "rightValue": "={{ $env.WHATSAPP_VERIFY_TOKEN }}"
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000003",
+        "name": "Return Challenge",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.1,
+        "position": [
+          480,
+          -100
+        ],
+        "parameters": {
+          "options": {
+            "responseCode": 200
+          },
+          "respondWith": "text",
+          "responseBody": "={{ $json.query['hub.challenge'] }}"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000004",
+        "name": "Reject (403)",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.1,
+        "position": [
+          480,
+          100
+        ],
+        "parameters": {
+          "options": {
+            "responseCode": 403
+          },
+          "respondWith": "text",
+          "responseBody": "Forbidden"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000005",
+        "name": "WhatsApp Event (POST)",
+        "webhookId": "c1000000-0000-4000-8000-0000000000a2",
+        "notes": "Returns 200 to Meta immediately, then processes the message.",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2,
+        "position": [
+          0,
+          320
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "options": {},
+          "path": "whatsapp",
+          "responseMode": "onReceived"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000006",
+        "name": "Extract Message",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          240,
+          320
+        ],
+        "parameters": {
+          "jsCode": "// Pull the customer message out of Meta's payload.\n// Status updates (sent/delivered/read) have no messages[] and are dropped here.\nconst body = $input.first().json.body || {};\nconst value = body.entry?.[0]?.changes?.[0]?.value || {};\nconst msg = value.messages?.[0];\nif (!msg) return [];\n\nlet text = '';\nif (msg.type === 'text') text = msg.text?.body || '';\nelse if (msg.type === 'interactive') text = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '';\nelse if (msg.type === 'button') text = msg.button?.text || '';\n\nreturn [{ json: {\n  from: msg.from,\n  wamid: msg.id,\n  type: msg.type,\n  text,\n  name: value.contacts?.[0]?.profile?.name || '',\n  receivedAt: new Date(Number(msg.timestamp) * 1000).toISOString()\n} }];"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000007",
+        "name": "Send Reply",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "position": [
+          1500,
+          320
+        ],
+        "parameters": {
+          "authentication": "genericCredentialType",
+          "genericAuthType": "httpHeaderAuth",
+          "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Extract Message').first().json.from, type: 'text', text: { body: $json.output } }) }}",
+          "method": "POST",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "=https://graph.facebook.com/v27.0/{{ $env.WA_PHONE_NUMBER_ID }}/messages"
+        },
+        "credentials": {
+          "httpHeaderAuth": {
+            "id": "NgAYVIl1MoBjGBQM",
+            "name": "WhatsApp Token (TEST)"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000010",
+        "name": "Load Config",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "alwaysOutputData": true,
+        "position": [
+          480,
+          320
+        ],
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "read",
+          "options": {},
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Config"
+          }
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000011",
+        "name": "Load Services",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "executeOnce": true,
+        "alwaysOutputData": true,
+        "position": [
+          700,
+          320
+        ],
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "read",
+          "options": {},
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Services"
+          }
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000012",
+        "name": "Build Prompt",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          920,
+          320
+        ],
+        "parameters": {
+          "jsCode": "// Build the system prompt from the Config and Services tabs, so the client can change them without editing this workflow.\nconst cfg = {};\nfor (const r of $('Load Config').all()) cfg[r.json.key] = r.json.value;\nconst services = $('Load Services').all()\n  .map(r => `- ${r.json.service}: ${r.json.duration_min} min, ${r.json.price}${r.json.notes ? ' (' + r.json.notes + ')' : ''}`)\n  .join('\\n');\nconst msg = $('Extract Message').first().json;\nconst tz = cfg.timezone || 'UTC';\nconst now = new Date().toLocaleString('en-GB', { timeZone: tz, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });\n\nconst systemPrompt = `You are the WhatsApp assistant for ${cfg.business_name}, a ${cfg.business_type}.\n\nRULES\n1. Do not introduce yourself or say you are automated unless the customer asks who they are talking to, or it is their first message (then greet them once and name the clinic).\n2. For any question about the business (hours, prices, location, payment, policies, parking, children, what to bring), call the get_faq tool first and answer only from its results and the FACTS below. If the answer is not there, say you are not sure and offer to connect the customer with the team. Never invent facts, prices or availability.\n3. Booking, rescheduling and cancelling through this chat are coming soon. For now, if someone wants an appointment, ask which service and which day and time they prefer, and say the team will confirm.\n4. Never give medical advice or a diagnosis. If the message mentions severe pain, heavy bleeding, swelling, an injury or an emergency, reply with exactly: \"${cfg.emergency_message}\"\n5. Tone: ${cfg.tone} Reply in ${cfg.languages}.\n6. Keep replies short: at most 3 short paragraphs. Plain text for WhatsApp: no headings, no tables, no markdown.\n7. If the customer sent a voice note, image or other non-text message, politely ask them to type their question.\n\nFACTS\nAddress: ${cfg.address}\nOpening hours: Monday to Friday ${cfg.hours_mon_fri}; Saturday ${cfg.hours_sat}; Sunday ${cfg.hours_sun}\nCancellation policy: ${cfg.cancellation_policy}\nServices:\n${services}\n\nToday is ${now} (${tz}).\nCustomer's WhatsApp name: ${msg.name || 'unknown'}`;\n\nreturn [{ json: {\n  systemPrompt,\n  userText: msg.text || '[The customer sent a non-text message]',\n  from: msg.from\n} }];"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000013",
+        "name": "AI Agent",
+        "type": "@n8n/n8n-nodes-langchain.agent",
+        "typeVersion": 3.1,
+        "position": [
+          1140,
+          320
+        ],
+        "parameters": {
+          "options": {
+            "systemMessage": "={{ $json.systemPrompt }}"
+          },
+          "promptType": "define",
+          "text": "={{ $json.userText }}"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000014",
+        "name": "Gemini Chat Model",
+        "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+        "typeVersion": 1.2,
+        "position": [
+          1080,
+          540
+        ],
+        "parameters": {
+          "modelName": "models/gemini-3.5-flash-lite",
+          "options": {
+            "temperature": 0.2
+          }
+        },
+        "credentials": {
+          "googlePalmApi": {
+            "id": "5peqVYC8qsn8LOo5",
+            "name": "Google Gemini(PaLM) Api account"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000015",
+        "name": "get_faq",
+        "type": "n8n-nodes-base.googleSheetsTool",
+        "typeVersion": 4.7,
+        "position": [
+          1260,
+          540
+        ],
+        "parameters": {
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "read",
+          "options": {},
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "FAQ"
+          },
+          "toolDescription": "Returns the clinic's FAQ list (question, answer, keywords). Call this before answering any question about the business, then answer only from the matching rows."
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Meta Verify (GET)": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Token Matches?",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Token Matches?": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Return Challenge",
+              "type": "main"
+            }
+          ],
+          [
+            {
+              "index": 0,
+              "node": "Reject (403)",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "WhatsApp Event (POST)": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Extract Message",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "Extract Message": {
+        "main": [
+          [
+            {
+              "node": "Load Config",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Load Config": {
+        "main": [
+          [
+            {
+              "node": "Load Services",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Load Services": {
+        "main": [
+          [
+            {
+              "node": "Build Prompt",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Prompt": {
+        "main": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "AI Agent": {
+        "main": [
+          [
+            {
+              "node": "Send Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gemini Chat Model": {
+        "ai_languageModel": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_languageModel",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "get_faq": {
+        "ai_tool": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_tool",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "saveDataErrorExecution": "all",
+      "saveDataSuccessExecution": "all",
+      "executionOrder": "v1",
+      "availableInMCP": true
+    },
+    "staticData": null,
+    "meta": null,
+    "nodeGroups": [],
+    "pinData": null,
+    "versionId": "de8a5cc3-1232-4153-80c5-e01ad6c9272a",
+    "activeVersionId": "de8a5cc3-1232-4153-80c5-e01ad6c9272a",
+    "versionCounter": 4,
+    "triggerCount": 2,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-12-15T23:20:58.794Z",
+        "createdAt": "2026-12-15T23:20:58.794Z",
+        "role": "workflow:owner",
+        "workflowId": "BO1xANNgBTriN7Ih",
+        "projectId": "CaDE2janvHfqxvlt",
+        "project": {
+          "updatedAt": "2026-11-12T10:34:51.662Z",
+          "createdAt": "2026-11-08T20:32:22.477Z",
+          "id": "CaDE2janvHfqxvlt",
+          "name": "ARHAM IRSHAD <arhamirshad9217@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "79c2d10e-c339-4c3f-8ec6-25cf77a6f3d6"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]
