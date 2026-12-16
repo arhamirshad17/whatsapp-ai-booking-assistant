@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T01:12:23.330Z",
+    "updatedAt": "2026-12-16T03:43:04.681Z",
     "createdAt": "2026-12-15T23:20:58.780Z",
     "id": "BO1xANNgBTriN7Ih",
     "name": "[TEST] 01 Inbound Router",
@@ -260,7 +260,7 @@
         "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
         "typeVersion": 1.2,
         "position": [
-          1080,
+          1020,
           540
         ],
         "parameters": {
@@ -282,7 +282,7 @@
         "type": "n8n-nodes-base.googleSheetsTool",
         "typeVersion": 4.7,
         "position": [
-          1260,
+          1300,
           540
         ],
         "parameters": {
@@ -304,6 +304,28 @@
           "googleSheetsOAuth2Api": {
             "id": "do1IX8tEkGDsBWhJ",
             "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000016",
+        "name": "Chat Memory (Supabase)",
+        "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+        "typeVersion": 1.4,
+        "position": [
+          1160,
+          540
+        ],
+        "parameters": {
+          "contextWindowLength": 20,
+          "sessionIdType": "customKey",
+          "sessionKey": "={{ $('Extract Message').first().json.from }}",
+          "tableName": "n8n_chat_histories"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
           }
         }
       }
@@ -425,6 +447,17 @@
             }
           ]
         ]
+      },
+      "Chat Memory (Supabase)": {
+        "ai_memory": [
+          [
+            {
+              "node": "AI Agent",
+              "type": "ai_memory",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "settings": {
@@ -439,9 +472,9 @@
     "meta": null,
     "nodeGroups": [],
     "pinData": null,
-    "versionId": "de8a5cc3-1232-4153-80c5-e01ad6c9272a",
-    "activeVersionId": "de8a5cc3-1232-4153-80c5-e01ad6c9272a",
-    "versionCounter": 4,
+    "versionId": "9e6bcef1-1440-4ea2-8d11-8cdfe2824005",
+    "activeVersionId": "9e6bcef1-1440-4ea2-8d11-8cdfe2824005",
+    "versionCounter": 5,
     "triggerCount": 2,
     "sourceWorkflowId": null,
     "tags": [],
