@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T14:32:48.943Z",
+    "updatedAt": "2026-12-16T18:45:06.233Z",
     "createdAt": "2026-12-16T04:02:19.973Z",
     "id": "JWhYWurxFOM2V37k",
     "name": "[TEST] 03 Booking Tools",
@@ -1748,7 +1748,8 @@
       "saveDataErrorExecution": "all",
       "saveDataSuccessExecution": "all",
       "executionOrder": "v1",
-      "availableInMCP": true
+      "availableInMCP": true,
+      "errorWorkflow": "ysqfya0cOBXkKRXK"
     },
     "staticData": null,
     "meta": null,
@@ -1756,7 +1757,7 @@
     "pinData": null,
     "versionId": "d80ad041-08f6-45f5-a499-798ddf26e8d7",
     "activeVersionId": "d80ad041-08f6-45f5-a499-798ddf26e8d7",
-    "versionCounter": 2,
+    "versionCounter": 3,
     "triggerCount": 0,
     "sourceWorkflowId": null,
     "tags": [],

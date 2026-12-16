@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T18:36:52.684Z",
+    "updatedAt": "2026-12-16T19:15:27.005Z",
     "createdAt": "2026-12-15T23:20:58.780Z",
     "id": "BO1xANNgBTriN7Ih",
     "name": "[TEST] 01 Inbound Router",
@@ -114,7 +114,9 @@
         ],
         "parameters": {
           "httpMethod": "POST",
-          "options": {},
+          "options": {
+            "rawBody": true
+          },
           "path": "whatsapp",
           "responseMode": "onReceived"
         }
@@ -845,7 +847,7 @@
         "parameters": {
           "operation": "executeQuery",
           "options": {
-            "queryReplacement": "={{ [$json.from, $json.name || ''] }}"
+            "queryReplacement": "={{ [$('Extract Message').first().json.from, $('Extract Message').first().json.name || ''] }}"
           },
           "query": "-- 1) Trim AI memory: keep the last 5 customer turns (and everything after them), so the history Gemini sees always starts with a customer message.\nwith trimmed as (\n  delete from n8n_chat_histories\n  where session_id = $1\n    and id < coalesce((select min(id) from (select id from n8n_chat_histories where session_id = $1 and message->>'type' = 'human' order by id desc limit 5) h), 0)\n  returning 1\n)\n-- 2) Save / update the contact and expire handoffs older than 24 hours.\ninsert into contacts (phone, name, last_message_at) values ($1, $2, now())\non conflict (phone) do update set\n  name = coalesce(nullif(excluded.name, ''), contacts.name),\n  last_message_at = now(),\n  handoff_active = case when contacts.handoff_active and contacts.handoff_started_at < now() - interval '24 hours' then false else contacts.handoff_active end\nreturning handoff_active, opted_out;"
         },
@@ -1151,6 +1153,77 @@
             }
           }
         }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000062",
+        "name": "Skip Duplicates",
+        "notes": "Meta sometimes delivers the same message twice. A repeated message id returns no row, so the run stops here and the customer gets one reply.",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.6,
+        "position": [
+          320,
+          480
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "options": {
+            "queryReplacement": "={{ [$json.wamid] }}"
+          },
+          "query": "with cleanup as (\n  delete from processed_messages where received_at < now() - interval '7 days'\n), ins as (\n  insert into processed_messages (wamid) values ($1)\n  on conflict (wamid) do nothing\n  returning wamid\n)\nselect exists (select 1 from ins) as is_new;"
+        },
+        "credentials": {
+          "postgres": {
+            "id": "O1KVtmDFLVt8Z66O",
+            "name": "Supabase (BrightSmile TEST)"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000063",
+        "name": "New Message?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          360,
+          620
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "nm1",
+                "leftValue": "={{ $json.is_new }}",
+                "operator": {
+                  "operation": "true",
+                  "singleValue": true,
+                  "type": "boolean"
+                },
+                "rightValue": ""
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000064",
+        "name": "Verify Signature",
+        "notes": "Only requests signed by Meta with our App Secret get through. Anything else is dropped silently.",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          120,
+          480
+        ],
+        "parameters": {
+          "jsCode": "// Meta signs every webhook: X-Hub-Signature-256 = sha256=HMAC(app secret, raw request body).\nconst crypto = require('crypto');\nconst item = $input.first();\nconst secret = $env.WA_APP_SECRET;\nconst sig = String((item.json.headers || {})['x-hub-signature-256'] || '');\nif (!secret || !sig.startsWith('sha256=')) return [];\nlet raw;\ntry { raw = await this.helpers.getBinaryDataBuffer(0, 'data'); } catch (e) { return []; }\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');\nconst ok = sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));\nif (!ok) return [];\n// Pass on the parsed JSON only (drop the raw copy).\nreturn [{ json: item.json }];"
+        }
       }
     ],
     "connections": {
@@ -1178,17 +1251,6 @@
             {
               "index": 0,
               "node": "Reject (403)",
-              "type": "main"
-            }
-          ]
-        ]
-      },
-      "WhatsApp Event (POST)": {
-        "main": [
-          [
-            {
-              "index": 0,
-              "node": "Extract Message",
               "type": "main"
             }
           ]
@@ -1337,17 +1399,6 @@
           ]
         ]
       },
-      "Extract Message": {
-        "main": [
-          [
-            {
-              "node": "Upsert Contact",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
       "In Handoff?": {
         "main": [
           [
@@ -1460,6 +1511,61 @@
             }
           ]
         ]
+      },
+      "Extract Message": {
+        "main": [
+          [
+            {
+              "node": "Skip Duplicates",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Skip Duplicates": {
+        "main": [
+          [
+            {
+              "node": "New Message?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "New Message?": {
+        "main": [
+          [
+            {
+              "node": "Upsert Contact",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "WhatsApp Event (POST)": {
+        "main": [
+          [
+            {
+              "node": "Verify Signature",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Verify Signature": {
+        "main": [
+          [
+            {
+              "node": "Extract Message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "settings": {
@@ -1468,15 +1574,16 @@
       "saveDataErrorExecution": "all",
       "saveDataSuccessExecution": "all",
       "executionOrder": "v1",
-      "availableInMCP": true
+      "availableInMCP": true,
+      "errorWorkflow": "ysqfya0cOBXkKRXK"
     },
     "staticData": null,
     "meta": null,
     "nodeGroups": [],
     "pinData": null,
-    "versionId": "351fd785-f94e-4e17-9088-57c0b0d233e4",
-    "activeVersionId": "351fd785-f94e-4e17-9088-57c0b0d233e4",
-    "versionCounter": 14,
+    "versionId": "108a1a75-cf00-48a1-8e24-b8aff5722c5e",
+    "activeVersionId": "108a1a75-cf00-48a1-8e24-b8aff5722c5e",
+    "versionCounter": 18,
     "triggerCount": 2,
     "sourceWorkflowId": null,
     "tags": [],
