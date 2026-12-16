@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T17:57:31.917Z",
+    "updatedAt": "2026-12-16T18:36:52.684Z",
     "createdAt": "2026-12-15T23:20:58.780Z",
     "id": "BO1xANNgBTriN7Ih",
     "name": "[TEST] 01 Inbound Router",
@@ -129,7 +129,7 @@
           320
         ],
         "parameters": {
-          "jsCode": "// Pull the customer message out of Meta's payload.\n// Status updates (sent/delivered/read) have no messages[] and are dropped here.\nconst body = $input.first().json.body || {};\nconst value = body.entry?.[0]?.changes?.[0]?.value || {};\nconst msg = value.messages?.[0];\nif (!msg) return [];\n\nlet text = '';\nif (msg.type === 'text') text = msg.text?.body || '';\nelse if (msg.type === 'interactive') text = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '';\nelse if (msg.type === 'button') text = msg.button?.text || '';\n\nreturn [{ json: {\n  from: msg.from,\n  wamid: msg.id,\n  type: msg.type,\n  text,\n  name: value.contacts?.[0]?.profile?.name || '',\n  receivedAt: new Date(Number(msg.timestamp) * 1000).toISOString()\n} }];"
+          "jsCode": "// Pull the customer message out of Meta's payload.\n// Status updates (sent/delivered/read) have no messages[] and are dropped here.\nconst body = $input.first().json.body || {};\nconst value = body.entry?.[0]?.changes?.[0]?.value || {};\nconst msg = value.messages?.[0];\nif (!msg) return [];\n\nlet text = '';\nif (msg.type === 'text') text = msg.text?.body || '';\nelse if (msg.type === 'interactive') text = msg.interactive?.button_reply?.title || msg.interactive?.list_reply?.title || '';\nelse if (msg.type === 'button') text = msg.button?.text || '';\n\nreturn [{ json: {\n  from: msg.from,\n  wamid: msg.id,\n  type: msg.type,\n  text,\n  name: value.contacts?.[0]?.profile?.name || '',\n  // Reminder buttons: template quick replies send button.payload; the preview (interactive) sends button_reply.id.\n  buttonPayload: (msg.type === 'button' && msg.button?.payload) || (String(msg.interactive?.button_reply?.id || '').startsWith('RMD|') ? msg.interactive.button_reply.id : ''),\n  receivedAt: new Date(Number(msg.timestamp) * 1000).toISOString()\n} }];"
         }
       },
       {
@@ -997,7 +997,7 @@
           320
         ],
         "parameters": {
-          "jsCode": "// One row for the customer's message, one for the bot's reply (with the tools the AI used).\nconst m = $('Extract Message').first().json;\nconst ts = $now.toFormat('yyyy-MM-dd HH:mm:ss');\nconst env = $env.ENV || 'TEST';\nconst steps = $('AI Agent').first().json.intermediateSteps || [];\nconst tools = [...new Set(steps.map(s => s.action && s.action.tool).filter(Boolean))].join(', ');\nlet apptId = '';\nfor (const s of steps) {\n  try {\n    const o = typeof s.observation === 'string' ? JSON.parse(s.observation) : s.observation;\n    const v = Array.isArray(o) ? o[0] : o;\n    if (v && v.appointment_id) apptId = v.appointment_id;\n  } catch (e) {}\n}\nconst p = $('Format Reply').first().json.payload;\nlet outText = '';\nif (p.type === 'text') outText = p.text.body;\nelse {\n  const i = p.interactive;\n  const opts = i.type === 'button' ? i.action.buttons.map(b => b.reply.title) : i.action.sections[0].rows.map(r => r.title);\n  outText = `${i.body.text} [options: ${opts.join(' | ')}]`;\n}\nconst sent = $('Send Reply').first().json;\nreturn [\n  { json: { timestamp: ts, env, phone: '+' + m.from, direction: 'in', text: m.text || `[${m.type}]`, tool: '', appointment_id: '', wamid: m.wamid } },\n  { json: { timestamp: ts, env, phone: '+' + m.from, direction: 'out', text: outText, tool: tools, appointment_id: apptId, wamid: (sent.messages && sent.messages[0] && sent.messages[0].id) || '' } }\n];"
+          "jsCode": "// One row for the customer's message, one for the bot's reply (with the tools the AI used).\nconst m = $('Extract Message').first().json;\nconst ts = $now.toFormat('yyyy-MM-dd HH:mm:ss');\nconst env = $env.ENV || 'TEST';\n// The AI Agent does not run when the customer tapped a reminder button.\nlet steps = []; let viaReminder = false;\ntry { steps = $('AI Agent').first().json.intermediateSteps || []; } catch (e) { viaReminder = true; }\nconst tools = [...new Set(steps.map(s => s.action && s.action.tool).filter(Boolean))].join(', ');\nlet apptId = '';\nfor (const s of steps) {\n  try {\n    const o = typeof s.observation === 'string' ? JSON.parse(s.observation) : s.observation;\n    const v = Array.isArray(o) ? o[0] : o;\n    if (v && v.appointment_id) apptId = v.appointment_id;\n  } catch (e) {}\n}\nif (viaReminder) { try { apptId = $('Handle Reminder Tap').first().json.appointment_id || ''; } catch (e) {} }\nconst p = $('Format Reply').first().json.payload;\nlet outText = '';\nif (p.type === 'text') outText = p.text.body;\nelse {\n  const i = p.interactive;\n  const opts = i.type === 'button' ? i.action.buttons.map(b => b.reply.title) : i.action.sections[0].rows.map(r => r.title);\n  outText = `${i.body.text} [options: ${opts.join(' | ')}]`;\n}\nconst sent = $('Send Reply').first().json;\nreturn [\n  { json: { timestamp: ts, env, phone: '+' + m.from, direction: 'in', text: m.text || `[${m.type}]`, tool: '', appointment_id: '', wamid: m.wamid } },\n  { json: { timestamp: ts, env, phone: '+' + m.from, direction: 'out', text: outText, tool: viaReminder ? 'reminder_reply' : tools, appointment_id: apptId, wamid: (sent.messages && sent.messages[0] && sent.messages[0].id) || '' } }\n];"
         }
       },
       {
@@ -1049,6 +1049,106 @@
           "googleSheetsOAuth2Api": {
             "id": "do1IX8tEkGDsBWhJ",
             "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000060",
+        "name": "Reminder Button?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          500,
+          300
+        ],
+        "parameters": {
+          "conditions": {
+            "combinator": "and",
+            "conditions": [
+              {
+                "id": "rb1",
+                "leftValue": "={{ $('Extract Message').first().json.buttonPayload }}",
+                "operator": {
+                  "operation": "startsWith",
+                  "type": "string"
+                },
+                "rightValue": "RMD|"
+              }
+            ],
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            }
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000061",
+        "name": "Handle Reminder Tap",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.2,
+        "position": [
+          800,
+          500
+        ],
+        "parameters": {
+          "options": {},
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "DN5cr3VWhKEbUnGS"
+          },
+          "workflowInputs": {
+            "attemptToConvertTypes": false,
+            "convertFieldsToString": true,
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "payload",
+                "id": "payload",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "name",
+                "id": "name",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "button_text",
+                "id": "button_text",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "button_text": "={{ $('Extract Message').first().json.text }}",
+              "name": "={{ $('Extract Message').first().json.name }}",
+              "payload": "={{ $('Extract Message').first().json.buttonPayload }}",
+              "phone": "={{ $('Extract Message').first().json.from }}"
+            }
           }
         }
       }
@@ -1248,17 +1348,6 @@
           ]
         ]
       },
-      "Upsert Contact": {
-        "main": [
-          [
-            {
-              "node": "In Handoff?",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
       "In Handoff?": {
         "main": [
           [
@@ -1331,6 +1420,46 @@
             }
           ]
         ]
+      },
+      "Upsert Contact": {
+        "main": [
+          [
+            {
+              "node": "Reminder Button?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Reminder Button?": {
+        "main": [
+          [
+            {
+              "node": "Handle Reminder Tap",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "In Handoff?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Handle Reminder Tap": {
+        "main": [
+          [
+            {
+              "node": "Format Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "settings": {
@@ -1345,9 +1474,9 @@
     "meta": null,
     "nodeGroups": [],
     "pinData": null,
-    "versionId": "b3115be7-0ab0-42e3-bb73-e07bbf57ceb0",
-    "activeVersionId": "b3115be7-0ab0-42e3-bb73-e07bbf57ceb0",
-    "versionCounter": 10,
+    "versionId": "351fd785-f94e-4e17-9088-57c0b0d233e4",
+    "activeVersionId": "351fd785-f94e-4e17-9088-57c0b0d233e4",
+    "versionCounter": 14,
     "triggerCount": 2,
     "sourceWorkflowId": null,
     "tags": [],

@@ -9,5 +9,5 @@ export_wf () {
 export_wf BO1xANNgBTriN7Ih 01-inbound-router.json
 export_wf JWhYWurxFOM2V37k 03-booking-tools.json
 export_wf yfrtKmrSwgzFItPb 05-handoff.json
-export_wf JhP75iZNjnLSzofy 05-release-handoff.json
+export_wf JhP75iZNjnLSzofy DN5cr3VWhKEbUnGS 05-release-handoff.json
 echo "Exported to workflows/test/"
