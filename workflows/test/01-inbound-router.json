@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T14:33:05.020Z",
+    "updatedAt": "2026-12-16T17:57:31.917Z",
     "createdAt": "2026-12-15T23:20:58.780Z",
     "id": "BO1xANNgBTriN7Ih",
     "name": "[TEST] 01 Inbound Router",
@@ -318,7 +318,7 @@
           540
         ],
         "parameters": {
-          "contextWindowLength": 20,
+          "contextWindowLength": 40,
           "sessionIdType": "customKey",
           "sessionKey": "={{ $('Extract Message').first().json.from }}",
           "tableName": "n8n_chat_histories"
@@ -847,7 +847,7 @@
           "options": {
             "queryReplacement": "={{ [$json.from, $json.name || ''] }}"
           },
-          "query": "insert into contacts (phone, name, last_message_at) values ($1, $2, now())\non conflict (phone) do update set\n  name = coalesce(nullif(excluded.name, ''), contacts.name),\n  last_message_at = now(),\n  handoff_active = case when contacts.handoff_active and contacts.handoff_started_at < now() - interval '24 hours' then false else contacts.handoff_active end\nreturning handoff_active, opted_out;"
+          "query": "-- 1) Trim AI memory: keep the last 5 customer turns (and everything after them), so the history Gemini sees always starts with a customer message.\nwith trimmed as (\n  delete from n8n_chat_histories\n  where session_id = $1\n    and id < coalesce((select min(id) from (select id from n8n_chat_histories where session_id = $1 and message->>'type' = 'human' order by id desc limit 5) h), 0)\n  returning 1\n)\n-- 2) Save / update the contact and expire handoffs older than 24 hours.\ninsert into contacts (phone, name, last_message_at) values ($1, $2, now())\non conflict (phone) do update set\n  name = coalesce(nullif(excluded.name, ''), contacts.name),\n  last_message_at = now(),\n  handoff_active = case when contacts.handoff_active and contacts.handoff_started_at < now() - interval '24 hours' then false else contacts.handoff_active end\nreturning handoff_active, opted_out;"
         },
         "credentials": {
           "postgres": {
@@ -1345,9 +1345,9 @@
     "meta": null,
     "nodeGroups": [],
     "pinData": null,
-    "versionId": "9579b841-3fc0-4b35-b011-6845ea92f528",
-    "activeVersionId": "9579b841-3fc0-4b35-b011-6845ea92f528",
-    "versionCounter": 9,
+    "versionId": "b3115be7-0ab0-42e3-bb73-e07bbf57ceb0",
+    "activeVersionId": "b3115be7-0ab0-42e3-bb73-e07bbf57ceb0",
+    "versionCounter": 10,
     "triggerCount": 2,
     "sourceWorkflowId": null,
     "tags": [],
