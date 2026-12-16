@@ -1,0 +1,703 @@
+{
+  "id": "XmIV3EWZwbXKqFuk",
+  "name": "[PROD] 04 Reminders",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "r4-01",
+      "name": "Every 15 min",
+      "disabled": true,
+      "notes": "Sends a WhatsApp template reminder about 24 hours before each appointment.",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "r4-02",
+      "name": "Claim Due",
+      "notes": "Marks due appointments as reminded in the same query, so two runs can never send twice.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {},
+        "query": "-- Due = booked, starts in the next 2 to 24 hours, not reminded yet, booked at least 12 hours before it starts, customer not opted out.\nwith due as (\n  select a.id from appointments a\n  left join contacts c on c.phone = a.phone\n  where a.status in ('booked', 'confirmed')\n    and a.reminder_sent_at is null\n    and a.start_at > now() + interval '2 hours'\n    and a.start_at <= now() + interval '24 hours'\n    and a.created_at < a.start_at - interval '12 hours'\n    and coalesce(c.opted_out, false) = false\n  order by a.start_at\n  limit 20\n  for update of a skip locked\n)\nupdate appointments a set reminder_sent_at = now(), updated_at = now()\nfrom due where a.id = due.id\nreturning a.id, a.phone, a.customer_name, a.service, a.start_at;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "O1KVtmDFLVt8Z66O",
+          "name": "Supabase (BrightSmile TEST)"
+        }
+      }
+    },
+    {
+      "id": "r4-03",
+      "name": "Load Config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1qIgsPiyVHFZvMmEFj7F64-iz5cjFATQVWnWURZHeCuk"
+        },
+        "operation": "read",
+        "options": {},
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Config"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "do1IX8tEkGDsBWhJ",
+          "name": "Google Sheets (BrightSmile)"
+        }
+      }
+    },
+    {
+      "id": "r4-04",
+      "name": "Build Reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One WhatsApp template message per due appointment. Each quick-reply button carries a payload: RMD|<ACTION>|<appointment id>.\nconst cfg = {};\nfor (const r of $('Load Config').all()) cfg[r.json.key] = r.json.value;\nconst tz = cfg.timezone || 'Asia/Karachi';\nconst biz = cfg.business_name || 'our clinic';\nreturn $('Claim Due').all().map(r => {\n  const a = r.json;\n  const dt = DateTime.fromISO(new Date(a.start_at).toISOString()).setZone(tz);\n  const day = dt.toFormat('cccc d LLLL');\n  const time = dt.toFormat('HH:mm');\n  const btn = (i, action) => ({ type: 'button', sub_type: 'quick_reply', index: String(i), parameters: [{ type: 'payload', payload: `RMD|${action}|${a.id}` }] });\n  const payload = {\n    messaging_product: 'whatsapp', to: a.phone, type: 'template',\n    template: { name: 'appointment_reminder', language: { code: 'en' }, components: [\n      { type: 'body', parameters: [a.customer_name || 'there', a.service, biz, day, time].map(t => ({ type: 'text', text: String(t) })) },\n      btn(0, 'CONFIRM'), btn(1, 'RESCHEDULE'), btn(2, 'CANCEL')\n    ] }\n  };\n  return { json: { appointment_id: a.id, phone: a.phone, service: a.service, day, time, payload } };\n});"
+      }
+    },
+    {
+      "id": "r4-05",
+      "name": "Send Reminder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "method": "POST",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "url": "=https://graph.facebook.com/v27.0/{{ $env.WA_PHONE_NUMBER_ID }}/messages"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "NgAYVIl1MoBjGBQM",
+          "name": "WhatsApp Token (TEST)"
+        }
+      }
+    },
+    {
+      "id": "r4-06",
+      "name": "Reminder Log Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const b = $('Build Reminders').item.json;\nreturn { json: {\n  timestamp: $now.toFormat('yyyy-MM-dd HH:mm:ss'), env: $env.ENV || 'TEST', phone: '+' + b.phone, direction: 'out',\n  text: `[reminder] ${b.service}, ${b.day} at ${b.time} [options: Confirm | Reschedule | Cancel]`,\n  tool: 'reminder', appointment_id: b.appointment_id, wamid: ($json.messages && $json.messages[0] && $json.messages[0].id) || ''\n} };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "r4-07",
+      "name": "Write Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "onError": "continueRegularOutput",
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": [],
+          "value": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1qIgsPiyVHFZvMmEFj7F64-iz5cjFATQVWnWURZHeCuk"
+        },
+        "operation": "append",
+        "options": {
+          "cellFormat": "RAW"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Log"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "do1IX8tEkGDsBWhJ",
+          "name": "Google Sheets (BrightSmile)"
+        }
+      }
+    },
+    {
+      "id": "r4-08",
+      "name": "Reminder Failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "jsCode": "const b = $('Build Reminders').item.json;\nconst e = $json.error || {};\nconst why = e.message || e.description || JSON.stringify(e).slice(0, 300);\nreturn { json: { text: `:warning: *Reminder could not be sent* to +${b.phone} for ${b.service}, ${b.day} at ${b.time}.\\nError: ${why}\\nPlease remind this customer by phone.` } };",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "r4-09",
+      "name": "Alert Staff",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "jsonBody": "={{ JSON.stringify({ channel: 'brightsmile-alerts', text: $json.text }) }}",
+        "method": "POST",
+        "nodeCredentialType": "slackApi",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "url": "https://slack.com/api/chat.postMessage"
+      },
+      "credentials": {
+        "slackApi": {
+          "id": "yaENc9r5GQkoHXu1",
+          "name": "Slack account 2"
+        }
+      }
+    },
+    {
+      "id": "r4-20",
+      "name": "Reminder Reply",
+      "notes": "Called by the Inbound Router when a customer taps a reminder button.",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "payload"
+            },
+            {
+              "name": "phone"
+            },
+            {
+              "name": "name"
+            },
+            {
+              "name": "button_text"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "r4-21",
+      "name": "Load Appt",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "alwaysOutputData": true,
+      "position": [
+        220,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [String($json.payload || '').split('|')[2] || '', String($json.phone || '').replace(/\\D/g, '')] }}"
+        },
+        "query": "select id, phone, customer_name, service, start_at, status, (start_at > now()) as upcoming, extract(epoch from (start_at - now())) / 3600 as hours_left\nfrom appointments where id::text = $1 and phone = $2;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "O1KVtmDFLVt8Z66O",
+          "name": "Supabase (BrightSmile TEST)"
+        }
+      }
+    },
+    {
+      "id": "r4-22",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const inp = $('Reminder Reply').first().json;\nconst action = String(inp.payload || '').split('|')[1] || '';\nconst a = $('Load Appt').first().json;\nconst phone = String(inp.phone || '').replace(/\\D/g, '');\nconst tz = $env.GENERIC_TIMEZONE || 'Asia/Karachi';\nconst tapped = inp.button_text || action;\nif (!a.id || a.status === 'cancelled' || !a.upcoming) {\n  return [{ json: { route: 'none', phone, reply: \"I couldn't find an upcoming appointment for that reminder. Send me a message here if you need anything.\", human: `[Tapped \"${tapped}\" on an old appointment reminder]` } }];\n}\nconst dt = DateTime.fromISO(new Date(a.start_at).toISOString()).setZone(tz);\nconst when = `${dt.toFormat('cccc d LLLL')} at ${dt.toFormat('HH:mm')}`;\nconst human = `[Tapped \"${tapped}\" on the appointment reminder for ${a.service}, ${when}]`;\nconst first = (a.customer_name || inp.name || '').split(' ')[0];\nif (action === 'CONFIRM') {\n  return [{ json: { route: 'confirm', id: a.id, phone, service: a.service, start: dt.toFormat('yyyy-MM-dd HH:mm'), human,\n    reply: `Thank you${first ? ', ' + first : ''}! Your ${a.service} on ${when} is confirmed. See you then.` } }];\n}\nconst verb = action === 'CANCEL' ? 'cancel' : 'reschedule';\nconst late = Number(a.hours_left) < 24;\nreturn [{ json: { route: 'handoff', id: a.id, phone, human,\n  reason: `reminder: wants to ${verb}`,\n  summary: `Customer tapped \"${tapped}\" on the reminder for ${a.service} on ${when}.${late ? ' This is inside the 24-hour window, so staff need to handle it.' : ''} Please contact them to ${verb} it.`,\n  reply: late\n    ? `No problem. As your appointment is less than 24 hours away, a team member will contact you shortly to help you ${verb} it.`\n    : `No problem. A team member will contact you shortly to help you ${verb} it.` } }];"
+      }
+    },
+    {
+      "id": "r4-23",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        400
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ ({ confirm: 0, handoff: 1, none: 2 })[$json.route] ?? 2 }}"
+      }
+    },
+    {
+      "id": "r4-24",
+      "name": "Confirm Update",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$json.id] }}"
+        },
+        "query": "update appointments set status = 'confirmed', updated_at = now() where id = $1::uuid returning id;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "O1KVtmDFLVt8Z66O",
+          "name": "Supabase (BrightSmile TEST)"
+        }
+      }
+    },
+    {
+      "id": "r4-25",
+      "name": "Bookings Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Decide').first().json;\nreturn [{ json: { timestamp: $now.toFormat('yyyy-MM-dd HH:mm:ss'), env: $env.ENV || 'TEST', action: 'confirmed', appointment_id: d.id, phone: '+' + d.phone, service: d.service, start: d.start, status: 'confirmed' } }];"
+      }
+    },
+    {
+      "id": "r4-26",
+      "name": "Log Confirmed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "onError": "continueRegularOutput",
+      "position": [
+        1320,
+        300
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": [],
+          "value": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1qIgsPiyVHFZvMmEFj7F64-iz5cjFATQVWnWURZHeCuk"
+        },
+        "operation": "append",
+        "options": {
+          "cellFormat": "RAW"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Bookings"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "do1IX8tEkGDsBWhJ",
+          "name": "Google Sheets (BrightSmile)"
+        }
+      }
+    },
+    {
+      "id": "r4-27",
+      "name": "Call Handoff",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        880,
+        460
+      ],
+      "parameters": {
+        "options": {},
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "fxkjtD2DegshIbaZ"
+        },
+        "workflowInputs": {
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true,
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "phone",
+              "id": "phone",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "name",
+              "id": "name",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "reason",
+              "id": "reason",
+              "required": false,
+              "type": "string"
+            },
+            {
+              "canBeUsedToMatch": true,
+              "defaultMatch": false,
+              "display": true,
+              "displayName": "summary",
+              "id": "summary",
+              "required": false,
+              "type": "string"
+            }
+          ],
+          "value": {
+            "name": "={{ $('Reminder Reply').first().json.name || '' }}",
+            "phone": "={{ $json.phone }}",
+            "reason": "={{ $json.reason }}",
+            "summary": "={{ $json.summary }}"
+          }
+        }
+      }
+    },
+    {
+      "id": "r4-28",
+      "name": "Save To Memory",
+      "notes": "Adds the button tap and the reply to the AI's chat memory, so the AI knows about it if the customer keeps chatting.",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "executeOnce": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        1540,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$('Decide').first().json.phone, $('Decide').first().json.human, $('Decide').first().json.reply] }}"
+        },
+        "query": "insert into n8n_chat_histories (session_id, message) values\n($1, jsonb_build_object('type', 'human', 'content', $2::text, 'additional_kwargs', '{}'::jsonb, 'response_metadata', '{}'::jsonb)),\n($1, jsonb_build_object('type', 'ai', 'content', $3::text, 'tool_calls', '[]'::jsonb, 'additional_kwargs', '{}'::jsonb, 'response_metadata', '{}'::jsonb, 'invalid_tool_calls', '[]'::jsonb))\nreturning id;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "O1KVtmDFLVt8Z66O",
+          "name": "Supabase (BrightSmile TEST)"
+        }
+      }
+    },
+    {
+      "id": "r4-29",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Decide').first().json;\nreturn [{ json: { output: d.reply, route: d.route, appointment_id: d.id || '' } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Bookings Row": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Log Confirmed",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Build Reminders": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send Reminder",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Call Handoff": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Save To Memory",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Claim Due": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Load Config",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Confirm Update": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Bookings Row",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Route",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Every 15 min": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Claim Due",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Load Appt": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Decide",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Load Config": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build Reminders",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Log Confirmed": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Save To Memory",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reminder Failed": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Alert Staff",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reminder Log Row": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Write Log",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reminder Reply": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Load Appt",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Confirm Update",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Call Handoff",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Save To Memory",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Save To Memory": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Result",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send Reminder": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reminder Log Row",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Reminder Failed",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "timezone": "Asia/Karachi",
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "CmxTq5ANBN1MIOSQ"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionId": "9d951eae-00e6-5bed-b482-b09527bddb37",
+  "sourceWorkflowId": null
+}

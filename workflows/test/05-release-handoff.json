@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T04:23:55.324Z",
+    "updatedAt": "2026-12-16T18:45:09.744Z",
     "createdAt": "2026-12-16T04:23:50.082Z",
     "id": "JhP75iZNjnLSzofy",
     "name": "[TEST] 05 Release Handoff",
@@ -209,7 +209,8 @@
       "saveDataErrorExecution": "all",
       "saveDataSuccessExecution": "all",
       "executionOrder": "v1",
-      "availableInMCP": true
+      "availableInMCP": true,
+      "errorWorkflow": "ysqfya0cOBXkKRXK"
     },
     "staticData": null,
     "meta": null,
@@ -217,7 +218,7 @@
     "pinData": null,
     "versionId": "55277d72-f33c-483b-ba59-a55949a65056",
     "activeVersionId": "55277d72-f33c-483b-ba59-a55949a65056",
-    "versionCounter": 1,
+    "versionCounter": 2,
     "triggerCount": 1,
     "sourceWorkflowId": null,
     "tags": [],

@@ -1,0 +1,129 @@
+[
+  {
+    "updatedAt": "2026-12-16T18:45:01.663Z",
+    "createdAt": "2026-12-16T18:44:39.359Z",
+    "id": "ysqfya0cOBXkKRXK",
+    "name": "[TEST] 99 Error Alerts",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "e9-1",
+        "name": "On Workflow Error",
+        "notes": "Runs whenever a workflow that lists this one as its Error Workflow fails.",
+        "type": "n8n-nodes-base.errorTrigger",
+        "typeVersion": 1,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {}
+      },
+      {
+        "id": "e9-2",
+        "name": "Build Alert",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const e = $json.execution || {};\nconst wf = $json.workflow || {};\nconst err = e.error || $json.trigger?.error || {};\nconst msg = String(err.description || err.message || 'Unknown error').slice(0, 400);\nconst node = e.lastNodeExecuted || err.node?.name || 'unknown node';\nconst env = $env.ENV || 'TEST';\nconst lines = [\n  `:rotating_light: *Workflow failed* (${env})`,\n  `*Workflow:* ${wf.name || wf.id || 'unknown'}`,\n  `*Node:* ${node}`,\n  `*Error:* ${msg}`,\n  e.url ? `*Execution:* ${e.url}` : (e.id ? `*Execution ID:* ${e.id}` : '')\n].filter(Boolean);\nreturn [{ json: { text: lines.join('\\n') } }];"
+        }
+      },
+      {
+        "id": "e9-3",
+        "name": "Slack Alert",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "authentication": "predefinedCredentialType",
+          "jsonBody": "={{ JSON.stringify({ channel: 'brightsmile-alerts', unfurl_links: false, text: $json.text }) }}",
+          "method": "POST",
+          "nodeCredentialType": "slackApi",
+          "options": {},
+          "sendBody": true,
+          "specifyBody": "json",
+          "url": "https://slack.com/api/chat.postMessage"
+        },
+        "credentials": {
+          "slackApi": {
+            "id": "yaENc9r5GQkoHXu1",
+            "name": "Slack account 2"
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Build Alert": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Slack Alert",
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "On Workflow Error": {
+        "main": [
+          [
+            {
+              "index": 0,
+              "node": "Build Alert",
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "availableInMCP": true
+    },
+    "staticData": null,
+    "meta": null,
+    "nodeGroups": [],
+    "pinData": null,
+    "versionId": "a80d7a64-44f8-4231-a0fd-2b19e48e8791",
+    "activeVersionId": "a80d7a64-44f8-4231-a0fd-2b19e48e8791",
+    "versionCounter": 1,
+    "triggerCount": 0,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-12-16T18:44:39.366Z",
+        "createdAt": "2026-12-16T18:44:39.366Z",
+        "role": "workflow:owner",
+        "workflowId": "ysqfya0cOBXkKRXK",
+        "projectId": "CaDE2janvHfqxvlt",
+        "project": {
+          "updatedAt": "2026-11-12T10:34:51.662Z",
+          "createdAt": "2026-11-08T20:32:22.477Z",
+          "id": "CaDE2janvHfqxvlt",
+          "name": "ARHAM IRSHAD <arhamirshad9217@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "79c2d10e-c339-4c3f-8ec6-25cf77a6f3d6"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]

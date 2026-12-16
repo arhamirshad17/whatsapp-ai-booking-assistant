@@ -1,0 +1,218 @@
+{
+  "id": "hbOBhp6wfreM2cVE",
+  "name": "[PROD] 05 Release Handoff",
+  "description": null,
+  "active": false,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "r5000000-0000-4000-8000-000000000001",
+      "name": "Release Link",
+      "webhookId": "89bcb1d5-549f-5686-8c5f-2bc092d679f2",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "options": {},
+        "path": "handoff-release-prod",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "r5000000-0000-4000-8000-000000000002",
+      "name": "Expected Sig",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "dataPropertyName": "expected",
+        "encoding": "hex",
+        "secret": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
+        "type": "SHA256",
+        "value": "={{ String($json.query.phone || '').replace(/\\D/g, '') }}"
+      }
+    },
+    {
+      "id": "r5000000-0000-4000-8000-000000000003",
+      "name": "Valid Link?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "v1",
+              "leftValue": "={{ $json.expected }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "={{ $json.query.sig }}"
+            },
+            {
+              "id": "v2",
+              "leftValue": "={{ $json.query.phone }}",
+              "operator": {
+                "operation": "notEmpty",
+                "singleValue": true,
+                "type": "string"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "r5000000-0000-4000-8000-000000000004",
+      "name": "Clear Handoff",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        600,
+        -80
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [String($json.query.phone).replace(/\\D/g, '')] }}"
+        },
+        "query": "update contacts set handoff_active = false where phone = $1 returning phone;"
+      },
+      "credentials": {
+        "postgres": {
+          "id": "O1KVtmDFLVt8Z66O",
+          "name": "Supabase (BrightSmile TEST)"
+        }
+      }
+    },
+    {
+      "id": "r5000000-0000-4000-8000-000000000005",
+      "name": "Released Page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        -80
+      ],
+      "parameters": {
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        },
+        "respondWith": "text",
+        "responseBody": "=<html><body style=\"font-family:sans-serif;padding:40px\"><h2>Chat released</h2><p>The WhatsApp assistant will answer +{{ $('Release Link').first().json.query.phone }} again from their next message.</p></body></html>"
+      }
+    },
+    {
+      "id": "r5000000-0000-4000-8000-000000000006",
+      "name": "Invalid Page",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        600,
+        80
+      ],
+      "parameters": {
+        "options": {
+          "responseCode": 403
+        },
+        "respondWith": "text",
+        "responseBody": "Invalid or expired link."
+      }
+    }
+  ],
+  "connections": {
+    "Clear Handoff": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Released Page",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Expected Sig": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Valid Link?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Release Link": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Expected Sig",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Valid Link?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Clear Handoff",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Invalid Page",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "CmxTq5ANBN1MIOSQ"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "pinData": null,
+  "versionId": "0aaa02a0-2c97-574f-9ae5-1ca14ea41737",
+  "sourceWorkflowId": null
+}
