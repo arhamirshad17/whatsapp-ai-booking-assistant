@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T04:02:43.129Z",
+    "updatedAt": "2026-12-16T14:32:48.943Z",
     "createdAt": "2026-12-16T04:02:19.973Z",
     "id": "JWhYWurxFOM2V37k",
     "name": "[TEST] 03 Booking Tools",
@@ -485,11 +485,11 @@
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          3040,
-          60
+          3240,
+          -100
         ],
         "parameters": {
-          "jsCode": "const p = $('Book Decide').first().json;\nconst s = DateTime.fromISO(p.startISO).setZone(p.tz);\nreturn [{ json: {\n  ok: true,\n  booked: true,\n  appointment_id: $json.id,\n  service: p.serviceName,\n  customer_name: p.customer_name,\n  date: s.toFormat('cccc d LLLL yyyy'),\n  time: s.toFormat('HH:mm'),\n  duration_min: p.duration,\n  added_to_calendar: !!$json.gcal_event_id\n} }];"
+          "jsCode": "const p = $('Book Decide').first().json;\nconst s = DateTime.fromISO(p.startISO).setZone(p.tz);\nreturn [{ json: {\n  ok: true,\n  booked: true,\n  appointment_id: $('Save Event Id').first().json.id,\n  service: p.serviceName,\n  customer_name: p.customer_name,\n  date: s.toFormat('cccc d LLLL yyyy'),\n  time: s.toFormat('HH:mm'),\n  duration_min: p.duration,\n  added_to_calendar: !!$('Save Event Id').first().json.gcal_event_id\n} }];"
         }
       },
       {
@@ -745,11 +745,11 @@
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          2640,
-          520
+          2840,
+          380
         ],
         "parameters": {
-          "jsCode": "const p = $('Resched Decide').first().json;\nif (!$('Update Times').first().json.id) return [{ json: { ok: false, message: 'That new time was just taken. Call check_availability and offer other times.' } }];\nconst s = DateTime.fromISO(p.startISO).setZone(p.tz);\nreturn [{ json: { ok: true, rescheduled: true, service: p.service, date: s.toFormat('cccc d LLLL yyyy'), time: s.toFormat('HH:mm'), calendar_updated: !$json.error } }];"
+          "jsCode": "const p = $('Resched Decide').first().json;\nif (!$('Update Times').first().json.id) return [{ json: { ok: false, message: 'That new time was just taken. Call check_availability and offer other times.' } }];\nconst s = DateTime.fromISO(p.startISO).setZone(p.tz);\nreturn [{ json: { ok: true, rescheduled: true, service: p.service, date: s.toFormat('cccc d LLLL yyyy'), time: s.toFormat('HH:mm'), calendar_updated: !$('Patch Event').first().json.error } }];"
         }
       },
       {
@@ -876,8 +876,8 @@
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [
-          2040,
-          760
+          2240,
+          620
         ],
         "parameters": {
           "jsCode": "const p = $('Cancel Check').first().json;\nconst s = DateTime.fromISO(p.startISO).setZone(p.tz);\nreturn [{ json: { ok: true, cancelled: true, service: p.service, date: s.toFormat('cccc d LLLL yyyy'), time: s.toFormat('HH:mm') } }];"
@@ -905,6 +905,369 @@
         ],
         "parameters": {
           "jsCode": "return [{ json: { ok: false, message: 'Unknown action.' } }];"
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000080",
+        "name": "Log Booked",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "onError": "continueRegularOutput",
+        "position": [
+          3040,
+          -100
+        ],
+        "parameters": {
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "timestamp",
+                "id": "timestamp",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "env",
+                "id": "env",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "action",
+                "id": "action",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "appointment_id",
+                "id": "appointment_id",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "service",
+                "id": "service",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "start",
+                "id": "start",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "status",
+                "id": "status",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "action": "booked",
+              "appointment_id": "={{ $('Insert Row').first().json.id }}",
+              "env": "={{ $env.ENV || 'TEST' }}",
+              "phone": "={{ '+' + $('Book Decide').first().json.phone }}",
+              "service": "={{ $('Book Decide').first().json.serviceName }}",
+              "start": "={{ DateTime.fromISO($('Book Decide').first().json.startISO).setZone($('Book Decide').first().json.tz).toFormat('yyyy-MM-dd HH:mm') }}",
+              "status": "booked",
+              "timestamp": "={{ $now.toFormat('yyyy-MM-dd HH:mm:ss') }}"
+            }
+          },
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "append",
+          "options": {
+            "cellFormat": "RAW"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Bookings"
+          }
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000081",
+        "name": "Log Rescheduled",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "onError": "continueRegularOutput",
+        "position": [
+          2640,
+          380
+        ],
+        "parameters": {
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "timestamp",
+                "id": "timestamp",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "env",
+                "id": "env",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "action",
+                "id": "action",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "appointment_id",
+                "id": "appointment_id",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "service",
+                "id": "service",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "start",
+                "id": "start",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "status",
+                "id": "status",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "action": "rescheduled",
+              "appointment_id": "={{ $('Resched Decide').first().json.id }}",
+              "env": "={{ $env.ENV || 'TEST' }}",
+              "phone": "={{ '+' + $('Resched Decide').first().json.phone }}",
+              "service": "={{ $('Resched Decide').first().json.service }}",
+              "start": "={{ DateTime.fromISO($('Resched Decide').first().json.startISO).setZone($('Resched Decide').first().json.tz).toFormat('yyyy-MM-dd HH:mm') }}",
+              "status": "={{ $('Update Times').first().json.id ? 'booked' : 'failed: slot taken' }}",
+              "timestamp": "={{ $now.toFormat('yyyy-MM-dd HH:mm:ss') }}"
+            }
+          },
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "append",
+          "options": {
+            "cellFormat": "RAW"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Bookings"
+          }
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
+        }
+      },
+      {
+        "id": "b3000000-0000-4000-8000-000000000082",
+        "name": "Log Cancelled",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "onError": "continueRegularOutput",
+        "position": [
+          2040,
+          620
+        ],
+        "parameters": {
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [],
+            "schema": [
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "timestamp",
+                "id": "timestamp",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "env",
+                "id": "env",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "action",
+                "id": "action",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "appointment_id",
+                "id": "appointment_id",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "phone",
+                "id": "phone",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "service",
+                "id": "service",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "start",
+                "id": "start",
+                "required": false,
+                "type": "string"
+              },
+              {
+                "canBeUsedToMatch": true,
+                "defaultMatch": false,
+                "display": true,
+                "displayName": "status",
+                "id": "status",
+                "required": false,
+                "type": "string"
+              }
+            ],
+            "value": {
+              "action": "cancelled",
+              "appointment_id": "={{ $('Cancel Check').first().json.id }}",
+              "env": "={{ $env.ENV || 'TEST' }}",
+              "phone": "={{ '+' + $('Cancel Check').first().json.phone }}",
+              "service": "={{ $('Cancel Check').first().json.service }}",
+              "start": "={{ DateTime.fromISO($('Cancel Check').first().json.startISO).setZone($('Cancel Check').first().json.tz).toFormat('yyyy-MM-dd HH:mm') }}",
+              "status": "cancelled",
+              "timestamp": "={{ $now.toFormat('yyyy-MM-dd HH:mm:ss') }}"
+            }
+          },
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "append",
+          "options": {
+            "cellFormat": "RAW"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Bookings"
+          }
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
         }
       }
     ],
@@ -1091,17 +1454,6 @@
           ]
         ]
       },
-      "Delete Event": {
-        "main": [
-          [
-            {
-              "index": 0,
-              "node": "Cancel Result",
-              "type": "main"
-            }
-          ]
-        ]
-      },
       "Insert Row": {
         "main": [
           [
@@ -1159,17 +1511,6 @@
             {
               "index": 0,
               "node": "Prepare",
-              "type": "main"
-            }
-          ]
-        ]
-      },
-      "Patch Event": {
-        "main": [
-          [
-            {
-              "index": 0,
-              "node": "Resched Result",
               "type": "main"
             }
           ]
@@ -1312,17 +1653,6 @@
           ]
         ]
       },
-      "Save Event Id": {
-        "main": [
-          [
-            {
-              "index": 0,
-              "node": "Book Result",
-              "type": "main"
-            }
-          ]
-        ]
-      },
       "Start": {
         "main": [
           [
@@ -1344,6 +1674,72 @@
             }
           ]
         ]
+      },
+      "Save Event Id": {
+        "main": [
+          [
+            {
+              "node": "Log Booked",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Log Booked": {
+        "main": [
+          [
+            {
+              "node": "Book Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Patch Event": {
+        "main": [
+          [
+            {
+              "node": "Log Rescheduled",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Log Rescheduled": {
+        "main": [
+          [
+            {
+              "node": "Resched Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Delete Event": {
+        "main": [
+          [
+            {
+              "node": "Log Cancelled",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Log Cancelled": {
+        "main": [
+          [
+            {
+              "node": "Cancel Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "settings": {
@@ -1358,9 +1754,9 @@
     "meta": null,
     "nodeGroups": [],
     "pinData": null,
-    "versionId": "e5c1ff7c-9425-40a1-99d0-ff836fcd641c",
-    "activeVersionId": "e5c1ff7c-9425-40a1-99d0-ff836fcd641c",
-    "versionCounter": 1,
+    "versionId": "d80ad041-08f6-45f5-a499-798ddf26e8d7",
+    "activeVersionId": "d80ad041-08f6-45f5-a499-798ddf26e8d7",
+    "versionCounter": 2,
     "triggerCount": 0,
     "sourceWorkflowId": null,
     "tags": [],

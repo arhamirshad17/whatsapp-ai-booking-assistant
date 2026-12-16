@@ -1,6 +1,6 @@
 [
   {
-    "updatedAt": "2026-12-16T04:24:29.854Z",
+    "updatedAt": "2026-12-16T14:33:05.020Z",
     "createdAt": "2026-12-15T23:20:58.780Z",
     "id": "BO1xANNgBTriN7Ih",
     "name": "[TEST] 01 Inbound Router",
@@ -248,6 +248,7 @@
         ],
         "parameters": {
           "options": {
+            "returnIntermediateSteps": true,
             "systemMessage": "={{ $json.systemPrompt }}"
           },
           "promptType": "define",
@@ -985,6 +986,71 @@
             }
           }
         }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000050",
+        "name": "Build Log Rows",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1800,
+          320
+        ],
+        "parameters": {
+          "jsCode": "// One row for the customer's message, one for the bot's reply (with the tools the AI used).\nconst m = $('Extract Message').first().json;\nconst ts = $now.toFormat('yyyy-MM-dd HH:mm:ss');\nconst env = $env.ENV || 'TEST';\nconst steps = $('AI Agent').first().json.intermediateSteps || [];\nconst tools = [...new Set(steps.map(s => s.action && s.action.tool).filter(Boolean))].join(', ');\nlet apptId = '';\nfor (const s of steps) {\n  try {\n    const o = typeof s.observation === 'string' ? JSON.parse(s.observation) : s.observation;\n    const v = Array.isArray(o) ? o[0] : o;\n    if (v && v.appointment_id) apptId = v.appointment_id;\n  } catch (e) {}\n}\nconst p = $('Format Reply').first().json.payload;\nlet outText = '';\nif (p.type === 'text') outText = p.text.body;\nelse {\n  const i = p.interactive;\n  const opts = i.type === 'button' ? i.action.buttons.map(b => b.reply.title) : i.action.sections[0].rows.map(r => r.title);\n  outText = `${i.body.text} [options: ${opts.join(' | ')}]`;\n}\nconst sent = $('Send Reply').first().json;\nreturn [\n  { json: { timestamp: ts, env, phone: '+' + m.from, direction: 'in', text: m.text || `[${m.type}]`, tool: '', appointment_id: '', wamid: m.wamid } },\n  { json: { timestamp: ts, env, phone: '+' + m.from, direction: 'out', text: outText, tool: tools, appointment_id: apptId, wamid: (sent.messages && sent.messages[0] && sent.messages[0].id) || '' } }\n];"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000051",
+        "name": "Build Handoff Log",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1000,
+          60
+        ],
+        "parameters": {
+          "jsCode": "const m = $('Extract Message').first().json;\nreturn [{ json: { timestamp: $now.toFormat('yyyy-MM-dd HH:mm:ss'), env: $env.ENV || 'TEST', phone: '+' + m.from, direction: 'in', text: m.text || `[${m.type}]`, tool: 'handoff: forwarded to staff, bot silent', appointment_id: '', wamid: m.wamid } }];"
+        }
+      },
+      {
+        "id": "c1000000-0000-4000-8000-000000000052",
+        "name": "Write Log",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "onError": "continueRegularOutput",
+        "position": [
+          2000,
+          200
+        ],
+        "parameters": {
+          "columns": {
+            "mappingMode": "autoMapInputData",
+            "matchingColumns": [],
+            "schema": [],
+            "value": {}
+          },
+          "documentId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "15_SyH5MKo3YFzW7geJHw_b9tCLpgyRfAOYAoP_8i0PE"
+          },
+          "operation": "append",
+          "options": {
+            "cellFormat": "RAW"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "name",
+            "value": "Log"
+          }
+        },
+        "credentials": {
+          "googleSheetsOAuth2Api": {
+            "id": "do1IX8tEkGDsBWhJ",
+            "name": "Google Sheets (BrightSmile)"
+          }
+        }
       }
     ],
     "connections": {
@@ -1221,6 +1287,50 @@
             }
           ]
         ]
+      },
+      "Send Reply": {
+        "main": [
+          [
+            {
+              "node": "Build Log Rows",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Log Rows": {
+        "main": [
+          [
+            {
+              "node": "Write Log",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Forward to Staff": {
+        "main": [
+          [
+            {
+              "node": "Build Handoff Log",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Handoff Log": {
+        "main": [
+          [
+            {
+              "node": "Write Log",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
       }
     },
     "settings": {
@@ -1235,9 +1345,9 @@
     "meta": null,
     "nodeGroups": [],
     "pinData": null,
-    "versionId": "3ef36995-1d95-46f0-9c67-1acda31a9f4e",
-    "activeVersionId": "3ef36995-1d95-46f0-9c67-1acda31a9f4e",
-    "versionCounter": 8,
+    "versionId": "9579b841-3fc0-4b35-b011-6845ea92f528",
+    "activeVersionId": "9579b841-3fc0-4b35-b011-6845ea92f528",
+    "versionCounter": 9,
     "triggerCount": 2,
     "sourceWorkflowId": null,
     "tags": [],
